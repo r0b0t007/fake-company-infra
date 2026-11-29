@@ -1,0 +1,7 @@
+# sops rules (CHW-93). Tenant secrets are encrypted with the owner's age key.
+# The owner's age public key, from the "# public key:" line of %APPDATA%\sops\age\keys.txt
+# (a public key, safe to commit). See README.md, "Tenant secrets".
+creation_rules:
+  # Both separators: on Windows sops sees tenants\<tenant>.secrets.yml.
+  - path_regex: '(^|[/\\])tenants[/\\][^/\\]+\.secrets\.yml$'
+    age: age1amuqrgfrhfhuze4jlg60uzx8ymnd9r9hxm0hgndh6wnqx9y34qsqjdctmx

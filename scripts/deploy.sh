@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Deploy a tenant's ERPNext stack to one of its servers (CHW-97).
+# Usage: scripts/deploy.sh tenants/<tenant>.yml <role> [--prod]
+#
+# 1. Render the compose file (scripts/stack-config.sh) and decrypt the tenant secrets (sops).
+# 2. Copy compose.yaml, stack.env and the server script to /opt/erp/<tenant> as the admin user.
+# 3. On the server: write the MariaDB root password file, log in to GHCR with the pull token,
+#    pull, log out, up -d; on the first run create the site and install the apps in the
+#    tenant file order; then migrate. Secrets travel on SSH stdin only.
+#
+# The prod role needs --prod.
+#
+# Environment:
+#   SSH          ssh command, e.g. SSH=/c/Windows/System32/OpenSSH/ssh.exe to use the Windows agent
+#   DEPLOY_HOST  server address; default: hcloud server ip <servers.<role>.name>
+#   IMAGE_TAG    deploy this image tag instead of stack.<role>.tag
+#   SOPS         sops command (default: sops)
+set -euo pipefail
+
+usage() { echo "usage: $0 tenants/<tenant>.yml <role> [--prod]" >&2; exit 2; }
+
+tenant_file="" role="" allow_prod=0
+for arg in "$@"; do
+	case "$arg" in
+		--prod) allow_prod=1 ;;
+		-*) usage ;;
+		*) if [[ -z "$tenant_file" ]]; then tenant_file="$arg"; elif [[ -z "$role" ]]; then role="$arg"; else usage; fi ;;
+	esac
+done
+[[ -n "$tenant_file" && -n "$role" ]] || usage
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SSH="${SSH:-ssh}"
+SOPS="${SOPS:-sops}"
+
+for tool in yq jq "$SOPS" "$SSH" tar; do
+	command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 1; }
+done
+[[ -f "$tenant_file" ]] || { echo "tenant file not found: $tenant_file" >&2; exit 1; }
+
+if [[ "$role" == prod && "$allow_prod" -ne 1 ]]; then
+	echo "refusing to deploy to prod without --prod" >&2
+	exit 1
+fi
+
+get() { yq -r "$1 // \"\"" "$tenant_file"; }
+
+tenant="$(get .tenant)"
+[[ "$tenant" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "bad tenant: $tenant" >&2; exit 1; }
+server="$(get ".servers.$role.name")"
+[[ -n "$server" ]] || { echo "no servers.$role in $tenant_file" >&2; exit 1; }
+admin_user="$(get .admin.user)"
+[[ "$admin_user" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "bad admin.user: $admin_user" >&2; exit 1; }
+site="$(get ".stack.$role.site")"
+image="$(get .stack.image)"
+registry="${image%%/*}"
+registry_user="$(cut -d/ -f2 <<<"$image")"
+apps="$(yq -r '[.apps[].url | sub(".*/"; "")] | join(" ")' "$tenant_file")"
+apps_re='^[a-z0-9_]+( [a-z0-9_]+)*$'
+[[ "$apps" =~ $apps_re ]] || { echo "bad app names: $apps" >&2; exit 1; }
+
+# Secrets: tenants/<tenant>.secrets.yml, sops-encrypted. Never decrypted to disk.
+secrets_file="${tenant_file%.yml}.secrets.yml"
+[[ -f "$secrets_file" ]] || { echo "secrets file not found: $secrets_file (see README)" >&2; exit 1; }
+[[ "$(yq '.sops | type' "$secrets_file")" == "!!map" ]] ||
+	{ echo "$secrets_file is not sops-encrypted; encrypt it before anything else" >&2; exit 1; }
+secrets_json="$("$SOPS" --decrypt --output-type json "$secrets_file")"
+secret() {
+	local v
+	v="$(jq -r --arg k "$1" '.[$k] // ""' <<<"$secrets_json")"
+	[[ -n "$v" && "$v" != *$'\n'* ]] || { echo "secret $1 is empty or has a line break" >&2; exit 1; }
+	printf '%s' "$v"
+}
+ghcr_token="$(secret ghcr_pull_token)"
+db_root_password="$(secret db_root_password)"
+admin_password="$(secret admin_password)"
+unset secrets_json
+
+host="${DEPLOY_HOST:-}"
+if [[ -z "$host" ]]; then
+	command -v hcloud >/dev/null || { echo "set DEPLOY_HOST or install hcloud" >&2; exit 1; }
+	host="$(hcloud --context "$(get .hcloud_context)" server ip "$server")"
+fi
+[[ "$host" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "bad host: $host" >&2; exit 1; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+"$here/scripts/stack-config.sh" "$tenant_file" "$role" > "$work/compose.yaml"
+cp "$here/scripts/remote/deploy-on-server.sh" "$work/deploy-on-server.sh"
+{
+	echo "# Written by scripts/deploy.sh. No secret here."
+	printf 'TENANT=%q\nROLE=%q\nSITE=%q\nAPPS=%q\nREGISTRY=%q\nREGISTRY_USER=%q\n' \
+		"$tenant" "$role" "$site" "$apps" "$registry" "$registry_user"
+} > "$work/stack.env"
+
+remote_dir="/opt/erp/$tenant"
+# The route to some Hetzner locations drops connections: retry the TCP connect, keep the session alive.
+ssh_opts=(-o ConnectionAttempts=6 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)
+target="$admin_user@$host"
+# Git Bash would rewrite /opt/erp/... in the remote commands given to a Windows ssh.exe.
+remote() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$SSH" "${ssh_opts[@]}" "$target" "$@"; }
+
+echo ">> copy the stack to $target:$remote_dir"
+tar -C "$work" -cf - compose.yaml stack.env deploy-on-server.sh |
+	remote "sudo install -d -o $admin_user -g $admin_user -m 0750 $remote_dir && tar -C $remote_dir -xf - && chmod 0600 $remote_dir/stack.env"
+
+echo ">> deploy on $server ($role), site $site"
+printf '%s\n%s\n%s\n' "$ghcr_token" "$db_root_password" "$admin_password" |
+	remote "bash $remote_dir/deploy-on-server.sh"
+
+echo ">> done. Tunnel: $SSH -L 8080:127.0.0.1:8080 $target, then http://localhost:8080"

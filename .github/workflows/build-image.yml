@@ -1,0 +1,176 @@
+# Build a tenant's ERPNext image and push it to GHCR (CHW-93).
+#
+# The image is frappe_docker's Containerfile (tenant file: stack.build) with the apps of the
+# tenant file baked in. apps.json is generated from the tenant file with the APPS_READ_TOKEN
+# secret (read-only contents on the private app repos) and reaches the build only as the
+# BuildKit secret apps_json: it is never a build arg and never stored in the image.
+#
+# Tags: <image>:<infra commit>-<UTC date> and <image>:<role>.
+name: Build tenant image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tenant:
+        description: "Tenant file name under tenants/, without .yml"
+        required: true
+        type: string
+      role:
+        description: "Moving tag to set on the image"
+        required: true
+        type: choice
+        options: [test, prod]
+        default: test
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-image-${{ inputs.tenant }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout infra
+        uses: actions/checkout@v7
+        with:
+          path: infra
+          persist-credentials: false
+
+      - name: Read tenant settings
+        id: cfg
+        env:
+          TENANT: ${{ inputs.tenant }}
+          ROLE: ${{ inputs.role }}
+        run: |
+          set -euo pipefail
+          [[ "$TENANT" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "::error::bad tenant: $TENANT"; exit 1; }
+          f="infra/tenants/$TENANT.yml"
+          [[ -f "$f" ]] || { echo "::error::$f not found"; exit 1; }
+          get() { yq -r "$1 // \"\"" "$f"; }
+          image="$(get .stack.image)"
+          ref="$(get .stack.build.frappe_docker_ref)"
+          containerfile="$(get .stack.build.containerfile)"
+          [[ "$image" =~ ^ghcr\.io/[a-z0-9-]+/[a-z0-9._-]+$ ]] || { echo "::error::bad stack.image: $image"; exit 1; }
+          [[ "$ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad frappe_docker_ref: $ref"; exit 1; }
+          [[ "$containerfile" =~ ^images/(custom|layered)/Containerfile$ ]] || { echo "::error::bad containerfile: $containerfile"; exit 1; }
+          sha="$(git -C infra rev-parse --short=7 HEAD)"
+          stamp="$sha-$(date -u +%Y%m%d)"
+          {
+            echo "file=$f"
+            echo "image=$image"
+            echo "ref=$ref"
+            echo "containerfile=$containerfile"
+            echo "frappe_branch=$(get .stack.build.frappe_branch)"
+            echo "python_version=$(get .stack.build.python_version)"
+            echo "node_version=$(get .stack.build.node_version)"
+            echo "stamp=$stamp"
+            echo "apps=$(yq -r '[.apps[].url | sub(".*/"; "")] | join(" ")' "$f")"
+            echo "tags<<EOF"
+            echo "$image:$stamp"
+            echo "$image:$ROLE"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout frappe_docker
+        uses: actions/checkout@v7
+        with:
+          repository: frappe/frappe_docker
+          ref: ${{ steps.cfg.outputs.ref }}
+          path: builder
+          persist-credentials: false
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Create apps.json
+        env:
+          APPS_READ_TOKEN: ${{ secrets.APPS_READ_TOKEN }}
+          TENANT_FILE: ${{ steps.cfg.outputs.file }}
+        run: |
+          set -euo pipefail
+          umask 077
+          infra/scripts/apps-json.sh "$TENANT_FILE" > "$RUNNER_TEMP/apps.json"
+          # Log the apps without the token.
+          jq -r '.[] | "\(.url | sub("//[^@/]*@"; "//")) \(.branch)"' "$RUNNER_TEMP/apps.json"
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: builder
+          file: builder/${{ steps.cfg.outputs.containerfile }}
+          platforms: linux/amd64
+          build-args: |
+            FRAPPE_PATH=https://github.com/frappe/frappe
+            FRAPPE_BRANCH=${{ steps.cfg.outputs.frappe_branch }}
+            PYTHON_VERSION=${{ steps.cfg.outputs.python_version }}
+            NODE_VERSION=${{ steps.cfg.outputs.node_version }}
+            INSTALL_CHROMIUM=true
+            INSTALL_WKHTMLTOPDF=false
+            CACHE_BUST=${{ github.run_id }}
+          secret-files: |
+            apps_json=${{ runner.temp }}/apps.json
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=ERPNext for tenant ${{ inputs.tenant }}
+          cache-from: type=gha,scope=erp-${{ inputs.tenant }}
+          cache-to: type=gha,mode=max,scope=erp-${{ inputs.tenant }}
+          load: true
+          tags: ${{ steps.cfg.outputs.tags }}
+
+      - name: Remove apps.json
+        if: always()
+        run: rm -f "$RUNNER_TEMP/apps.json"
+
+      - name: Smoke test
+        env:
+          IMAGE: ${{ steps.cfg.outputs.image }}:${{ steps.cfg.outputs.stamp }}
+          APPS: ${{ steps.cfg.outputs.apps }}
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint bash -e APPS "$IMAGE" -c '
+            set -euo pipefail
+            cd /home/frappe/frappe-bench
+            for app in frappe $APPS; do
+              test -d "apps/$app" || { echo "missing app: $app"; exit 1; }
+              grep -qx "$app" sites/apps.txt || { echo "$app not in sites/apps.txt"; exit 1; }
+            done
+            env/bin/python -c "import frappe, sys; v = tuple(int(x) for x in frappe.__version__.split(\".\")[:2]); print(\"frappe\", frappe.__version__); sys.exit(v < (16, 60))"
+            env/bin/python --version
+            node --version
+            test -x /usr/lib/chromium/chromium-headless-shell || { echo "chromium-headless-shell missing"; exit 1; }
+            if command -v wkhtmltopdf >/dev/null; then echo "note: wkhtmltopdf is present (layered image)"; fi
+            test ! -e apps/frappe/.git || { echo ".git left in apps"; exit 1; }
+            if grep -rIl "x-access-token" sites env/lib/python*/site-packages --include="*.json" --include="*.txt" 2>/dev/null; then
+              echo "a clone URL with a token was found in the image"; exit 1
+            fi
+          '
+          if docker history --no-trunc "$IMAGE" | grep -q "x-access-token"; then
+            echo "::error::a token is visible in the image history"; exit 1
+          fi
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        env:
+          TAGS: ${{ steps.cfg.outputs.tags }}
+        run: |
+          set -euo pipefail
+          while read -r tag; do
+            [[ -n "$tag" ]] && docker push "$tag"
+          done <<< "$TAGS"
+          {
+            echo "### Image pushed"
+            echo
+            while read -r tag; do [[ -n "$tag" ]] && echo "- \`$tag\`"; done <<< "$TAGS"
+          } >> "$GITHUB_STEP_SUMMARY"

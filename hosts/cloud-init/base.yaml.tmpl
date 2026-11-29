@@ -1,0 +1,82 @@
+#cloud-config
+# Base hardening for an ERPNext server (CHW-92). Rendered by scripts/render-cloud-init.sh,
+# which fills in the admin user, its SSH public key and the swap size from the tenant file.
+#
+# Result: one sudo user with an SSH key, no root login, no password login, fail2ban on SSH,
+# security updates applied every day with a reboot at 04:00 UTC when one is needed, swap,
+# and Docker with the Compose plugin from the Ubuntu archive.
+
+timezone: UTC
+disable_root: true
+ssh_pwauth: false
+
+users:
+  - name: __ADMIN_USER__
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - __ADMIN_SSH_KEY__
+
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - jq
+  - fail2ban
+  - unattended-upgrades
+  - docker.io
+  - docker-compose-v2
+
+swap:
+  filename: /swapfile
+  size: __SWAP_BYTES__
+  maxsize: __SWAP_BYTES__
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-hardening.conf
+    permissions: "0644"
+    content: |
+      PermitRootLogin no
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
+      AllowUsers __ADMIN_USER__
+      MaxAuthTries 3
+      X11Forwarding no
+  - path: /etc/fail2ban/jail.d/sshd.local
+    permissions: "0644"
+    content: |
+      [sshd]
+      enabled = true
+      maxretry = 5
+      findtime = 10m
+      bantime = 1h
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    permissions: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+  - path: /etc/apt/apt.conf.d/52unattended-upgrades-local
+    permissions: "0644"
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+  - path: /etc/sysctl.d/90-erpnext.conf
+    permissions: "0644"
+    content: |
+      vm.swappiness = 10
+      vm.overcommit_memory = 1
+
+runcmd:
+  # Hetzner sets a root password on create and rebuild; it would work on the web console.
+  - [passwd, --lock, root]
+  - [sysctl, --system]
+  - [usermod, -aG, docker, __ADMIN_USER__]
+  - [systemctl, enable, --now, docker]
+  - [systemctl, enable, --now, fail2ban]
+  - [systemctl, restart, ssh]
+  - [touch, /var/lib/cloud/instance/hardening-done]

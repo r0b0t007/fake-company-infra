@@ -6,6 +6,7 @@ Infrastructure and architecture records for the Fake Company ERPNext apps (Linea
 | -- | -- |
 | `docs/adr/` | Architecture decision records. Start with `0001-app-split.md`. |
 | `dev/` | Local development stack (CHW-86). |
+| `tenants/`, `scripts/`, `hosts/` | Tenant servers and ERPNext stack (CHW-92, CHW-93): see `docs/servers.md`. |
 
 ## Local development
 
@@ -50,3 +51,19 @@ python dev/scripts/apply_app_standards.py   # add the app to APPS in this script
 ## CI secret
 
 `marone_custom` CI checks out the three private generic apps. It needs a repository secret `APPS_READ_TOKEN`: a fine-grained GitHub token with read access to the contents of `morocco_localization`, `trade_import` and `fake_company_brand`.
+
+## Tenant secrets
+
+Each tenant has `tenants/<tenant>.secrets.yml`, encrypted with sops and the owner's age key (rule in `.sops.yaml`). The keys are in `tenants/<tenant>.secrets.example.yml`. Never commit the file unencrypted.
+
+1. Once: put the age public key in `.sops.yaml`. It is the `# public key: age1...` line of `%APPDATA%\sops\age\keys.txt`. The rest of that file is the private key: keep it there and in the password manager only.
+2. Create or change the secrets with `sops edit tenants/<tenant>.secrets.yml`. sops opens the decrypted file in the editor and writes it back encrypted, so the clear values never land in the repo folder.
+3. Check: `sops --decrypt tenants/<tenant>.secrets.yml` prints the values; the file on disk shows `ENC[...]` and a `sops:` block.
+
+`scripts/deploy.sh` refuses a secrets file without the `sops:` block.
+
+## Image build secret
+
+`.github/workflows/build-image.yml` reads the private app repos with the repository secret `APPS_READ_TOKEN`: a fine-grained GitHub token on the apps' owner, limited to the repositories marked `private: true` in the tenant files, permission Contents: read-only (Metadata: read-only comes with it). It pushes to GHCR with the workflow's own `GITHUB_TOKEN`.
+
+The server pulls the image with `ghcr_pull_token` from the tenant secrets: a classic token with `read:packages` only.
