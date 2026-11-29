@@ -20,3 +20,45 @@ servers:
     name: marone-erp-prod
     type: cx33
     location: nbg1
+
+# Apps baked into the image (CHW-93), in install order: the order of the tenant dev site.
+# The app name is the last part of the URL. private: true means the build reads the repo
+# with the APPS_READ_TOKEN repository secret.
+apps:
+  - url: https://github.com/frappe/erpnext
+    branch: version-16
+  - url: https://github.com/frappe/hrms
+    branch: version-16
+  - url: https://github.com/r0b0t007/morocco_localization
+    branch: main
+    private: true
+  - url: https://github.com/r0b0t007/trade_import
+    branch: main
+  - url: https://github.com/r0b0t007/fake_company_brand
+    branch: main
+    private: true
+  - url: https://github.com/r0b0t007/marone_custom
+    branch: main
+    private: true
+
+# ERPNext stack (CHW-93). Read by scripts/stack-config.sh, scripts/deploy.sh and the
+# build-image workflow. One block per server role; a role without a block cannot be deployed.
+stack:
+  image: ghcr.io/r0b0t007/erp-marone
+  project: erp-marone
+  build:
+    frappe_docker_ref: v4.3.0
+    # images/custom takes the Python, Node, Chromium and wkhtmltopdf build args;
+    # images/layered reuses frappe/base:version-16 and ignores them (see docs/servers.md).
+    containerfile: images/custom/Containerfile
+    frappe_branch: version-16
+    python_version: "3.14"
+    node_version: "24"
+  test:
+    tag: test
+    site: test.local
+    # Loopback only: reach it through an SSH tunnel until TLS exists.
+    http_bind: 127.0.0.1:8080
+    # Empty: plain HTTP on http_bind. Set a domain to switch to Traefik + Let's Encrypt.
+    domain: ""
+    letsencrypt_email: ""

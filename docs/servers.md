@@ -33,3 +33,49 @@ ssh-keygen -R <ip>
 Hetzner prints a new root password on rebuild; cloud-init locks it. Do not copy it anywhere.
 
 Check from the admin machine: `ssh -o PreferredAuthentications=none root@<ip>` answers `Permission denied (publickey)`; then `ssh <admin user>@<ip> 'cloud-init status --long'` says `done`.
+
+## ERPNext stack (CHW-93, CHW-97)
+
+The tenant file holds the apps (`apps:`, in install order) and the stack (`stack:`): image name, Compose project, the frappe_docker tag and build settings, and one block per role (`stack.test`) with the image tag, the site name, the bound HTTP address and the domain. A role without a `stack.<role>` block cannot be deployed. No secret lives in the tenant file; secrets are in `tenants/<tenant>.secrets.yml`, encrypted with sops (README, "Tenant secrets").
+
+### Image
+
+`.github/workflows/build-image.yml`, started by hand (Actions > Build tenant image, input `tenant`, `role`). It checks out frappe_docker at `stack.build.frappe_docker_ref`, writes `apps.json` from the tenant file with `scripts/apps-json.sh` (private repos read with the `APPS_READ_TOKEN` secret), passes it as the BuildKit secret `apps_json`, smoke-tests the image (apps present, Frappe ≥ 16.60, Chromium, no token in the image) and pushes `ghcr.io/<owner>/erp-<tenant>:<commit>-<date>` and `:<role>`.
+
+`stack.build.containerfile` is `images/custom/Containerfile`: it is the frappe_docker Containerfile that takes `PYTHON_VERSION`, `NODE_VERSION`, `INSTALL_CHROMIUM` and `INSTALL_WKHTMLTOPDF`. `images/layered/Containerfile` builds faster on top of the prebuilt `frappe/base:version-16` and `frappe/build:version-16`, but ignores these four arguments: Python, Node and Chromium are those of the upstream image, and wkhtmltopdf stays in it.
+
+### Compose file
+
+`scripts/stack-config.sh tenants/<tenant>.yml <role>` prints the final compose file: frappe_docker's `compose.yaml` with `compose.mariadb.yaml`, `compose.mariadb-secrets.yaml`, `compose.redis.yaml` and `compose.noproxy.yaml`. The frontend is published on `stack.<role>.http_bind` (`127.0.0.1:8080`) only, every service restarts `unless-stopped`, and every Host header is served by the site (`FRAPPE_SITE_NAME_HEADER`). The output holds no secret: MariaDB reads its root password from `/opt/erp/<tenant>/secrets/db_root_password` on the server. `IMAGE_TAG=<commit>-<date>` deploys a fixed build instead of the moving tag.
+
+### Deploy
+
+```bash
+SSH=/c/Windows/System32/OpenSSH/ssh.exe scripts/deploy.sh tenants/<tenant>.yml test
+```
+
+The script decrypts the secrets in memory, copies `compose.yaml`, `stack.env` and `scripts/remote/deploy-on-server.sh` to `/opt/erp/<tenant>` as the admin user, and sends the secrets on SSH stdin. On the server it writes the MariaDB password file (folder `0700`), logs in to GHCR with the pull token, pulls, logs out, runs `up -d`, waits for the configurator, creates the site on the first run, installs the missing apps in the tenant file order (erpnext, hrms, the three generic apps, the tenant app), migrates and enables the scheduler. It refuses `prod` without `--prod`. The server address comes from `hcloud server ip`, or from `DEPLOY_HOST`.
+
+The work on the server runs detached and logs to `/opt/erp/<tenant>/deploy.log`. If the SSH connection drops, it goes on: follow it with `ssh <admin user>@<ip> tail -f /opt/erp/<tenant>/deploy.log`. Running the deploy again is safe: each step skips what is done.
+
+MariaDB keeps the root password of its first start. The script refuses to run when the sops value differs from the file on the server.
+
+### Access without a domain
+
+Nothing listens on the public interface. Open a tunnel and browse to the site:
+
+```bash
+ssh -L 8080:127.0.0.1:8080 <admin user>@<ip>
+# then http://localhost:8080 (Administrator / admin_password from sops)
+```
+
+The site answers on any Host header, so no hosts-file entry is needed.
+
+### TLS, once a domain exists
+
+1. Point an A record for the domain to the server IP.
+2. In the tenant file, set `stack.<role>.domain` and `stack.<role>.letsencrypt_email`.
+3. Run the deploy again. `stack-config.sh` then uses `compose.https.yaml` instead of `compose.noproxy.yaml`: Traefik listens on 80 and 443 (open in the Hetzner firewall), gets a Let's Encrypt certificate for `Host(<domain>)` and redirects HTTP to HTTPS. The site keeps its name (`test.local`); `FRAPPE_SITE_NAME_HEADER` still routes every request to it.
+4. Set the public URL on the site: `docker compose -f /opt/erp/<tenant>/compose.yaml exec backend bench --site <site> set-config host_name https://<domain>`.
+
+The loopback port 8080 is gone with the https override; use the domain.
