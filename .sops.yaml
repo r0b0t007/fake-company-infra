@@ -1,6 +1,6 @@
 # sops rules (CHW-93). Tenant secrets are encrypted with the owner's age key.
-# Replace the placeholder with the "# public key: age1..." line of %APPDATA%\sops\age\keys.txt
+# The owner's age public key, from the "# public key:" line of %APPDATA%\sops\age\keys.txt
 # (a public key, safe to commit). See README.md, "Tenant secrets".
 creation_rules:
   - path_regex: (^|/)tenants/[^/]+\.secrets\.yml$
-    age: age1REPLACE_WITH_THE_OWNER_AGE_PUBLIC_KEY
+    age: age1amuqrgfrhfhuze4jlg60uzx8ymnd9r9hxm0hgndh6wnqx9y34qsqjdctmx
