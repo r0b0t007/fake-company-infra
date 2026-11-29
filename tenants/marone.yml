@@ -1,0 +1,22 @@
+# Tenant: servers and access for one client. Read by scripts/*.sh with yq.
+# No secret here: secrets go in tenants/<tenant>.secrets.yml, encrypted with sops.
+tenant: marone
+hcloud_context: marone-erp
+image: ubuntu-26.04
+firewall: marone-erp-fw
+
+admin:
+  user: ops
+  ssh_public_key_file: ~/.ssh/marone-erp-admin.pub
+
+swap_bytes: 4294967296 # 4 GB
+
+servers:
+  test:
+    name: marone-erp-test
+    type: cx23
+    location: hel1
+  prod:
+    name: marone-erp-prod
+    type: cx33
+    location: nbg1
