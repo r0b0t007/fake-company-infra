@@ -3,7 +3,6 @@
 tenant: marone
 hcloud_context: marone-erp
 image: ubuntu-26.04
-firewall: marone-erp-fw
 
 admin:
   user: ops
@@ -16,10 +15,12 @@ servers:
     name: marone-erp-test
     type: cx23
     location: hel1
+    firewall: marone-erp-test-fw # SSH open to all (key login only)
   prod:
     name: marone-erp-prod
     type: cx33
     location: nbg1
+    firewall: marone-erp-fw # SSH from the admin IP only
 
 # Apps baked into the image (CHW-93), in install order: the order of the tenant dev site.
 # The app name is the last part of the URL. private: true means the build reads the repo
