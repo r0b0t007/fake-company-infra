@@ -58,8 +58,9 @@ stack:
   test:
     tag: test
     site: test.local
-    # Loopback only: reach it through an SSH tunnel until TLS exists.
+    # Used only without a domain (plain HTTP through an SSH tunnel).
     http_bind: 127.0.0.1:8080
-    # Empty: plain HTTP on http_bind. Set a domain to switch to Traefik + Let's Encrypt.
-    domain: ""
-    letsencrypt_email: ""
+    # Set: Traefik + Let's Encrypt on 80 and 443. The A record is at the domain's DNS host
+    # (Squarespace); the apex and www stay on the client's online shop.
+    domain: erp-test.maroneprofessional.com
+    letsencrypt_email: info@maroneprofessional.com

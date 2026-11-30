@@ -120,6 +120,12 @@ step "migrate $SITE"
 bench --site "$SITE" migrate
 bench --site "$SITE" enable-scheduler
 
+# The public URL in links, emails and redirects: https://<domain>. Nothing to set without a domain.
+if [[ -n "${DOMAIN:-}" ]]; then
+	step "host_name https://$DOMAIN"
+	bench --site "$SITE" set-config host_name "https://$DOMAIN"
+fi
+
 step "done"
 bench --site "$SITE" list-apps
 dc ps
