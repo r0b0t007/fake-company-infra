@@ -79,6 +79,8 @@ The site answers on any Host header, so no hosts-file entry is needed.
 1. Point an A record for the domain to the server IP.
 2. In the tenant file, set `stack.<role>.domain` and `stack.<role>.letsencrypt_email`.
 3. Run the deploy again. `stack-config.sh` then uses `compose.https.yaml` instead of `compose.noproxy.yaml`: Traefik listens on 80 and 443 (open in the Hetzner firewall), gets a Let's Encrypt certificate for `Host(<domain>)` and redirects HTTP to HTTPS. The site keeps its name (`test.local`); `FRAPPE_SITE_NAME_HEADER` still routes every request to it.
-4. Set the public URL on the site: `docker compose -f /opt/erp/<tenant>/compose.yaml exec backend bench --site <site> set-config host_name https://<domain>`.
+4. The deploy also sets the site's public URL (`host_name` = `https://<domain>`), used in links, emails and redirects.
 
 The loopback port 8080 is gone with the https override; use the domain.
+
+The marone test server uses `erp-test.maroneprofessional.com`: an A record at the domain's DNS host (Squarespace). The apex and `www` stay on the client's online shop and the MX records on Google Workspace; `erp` is kept free for prod.

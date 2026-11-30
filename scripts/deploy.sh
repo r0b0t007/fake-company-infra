@@ -52,6 +52,8 @@ server="$(get ".servers.$role.name")"
 admin_user="$(get .admin.user)"
 [[ "$admin_user" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "bad admin.user: $admin_user" >&2; exit 1; }
 site="$(get ".stack.$role.site")"
+# Checked by stack-config.sh below; empty without a domain.
+domain="$(get ".stack.$role.domain")"
 image="$(get .stack.image)"
 registry="${image%%/*}"
 registry_user="$(cut -d/ -f2 <<<"$image")"
@@ -90,8 +92,8 @@ trap 'rm -rf "$work"' EXIT
 cp "$here/scripts/remote/deploy-on-server.sh" "$work/deploy-on-server.sh"
 {
 	echo "# Written by scripts/deploy.sh. No secret here."
-	printf 'TENANT=%q\nROLE=%q\nSITE=%q\nAPPS=%q\nREGISTRY=%q\nREGISTRY_USER=%q\n' \
-		"$tenant" "$role" "$site" "$apps" "$registry" "$registry_user"
+	printf 'TENANT=%q\nROLE=%q\nSITE=%q\nDOMAIN=%q\nAPPS=%q\nREGISTRY=%q\nREGISTRY_USER=%q\n' \
+		"$tenant" "$role" "$site" "$domain" "$apps" "$registry" "$registry_user"
 } > "$work/stack.env"
 
 remote_dir="/opt/erp/$tenant"
