@@ -16,7 +16,10 @@ How a tenant's servers are built and hardened. The tenant file (`tenants/<tenant
 - 4 GB swap, `vm.swappiness = 10`;
 - Docker and the Compose plugin from the Ubuntu archive.
 
-The Hetzner Cloud Firewall named in the tenant file allows SSH from the admin IP only, and 80, 443 and ping from anywhere.
+Each server has its own Hetzner Cloud Firewall, named in the tenant file (`servers.<role>.firewall`). Both allow 80, 443 and ping from anywhere. SSH differs:
+
+- **prod** (`marone-erp-fw`): SSH from the admin IP only. When the admin's public IP changes, SSH times out: compare `curl https://api.ipify.org` with the port 22 rule, add a rule for the new IP, then remove the old one (`hcloud firewall delete-rule` needs the rule's `--description` too).
+- **test** (`marone-erp-test-fw`): SSH from anywhere, so a changing admin IP does not lock the admin out. The server still accepts SSH keys only, refuses root and passwords, and fail2ban bans repeated failures. To close it again, move the test server back to `marone-erp-fw`.
 
 ## Build or rebuild a server
 
