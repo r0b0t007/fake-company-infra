@@ -141,8 +141,26 @@ jobs:
         env:
           IMAGE: ${{ steps.cfg.outputs.image }}:${{ steps.cfg.outputs.stamp }}
           APPS: ${{ steps.cfg.outputs.apps }}
+          APPS_READ_TOKEN: ${{ secrets.APPS_READ_TOKEN }}
         run: |
           set -euo pipefail
+          # The token must not be anywhere in the image: look for its exact value (sent on stdin,
+          # never on a command line) and for any GitHub URL that carries credentials. Searching for
+          # the words "x-access-token" alone matches Google's API docs bundled in site-packages.
+          printf '%s\n' "$APPS_READ_TOKEN" | docker run --rm -i --entrypoint bash "$IMAGE" -c '
+            IFS= read -r token
+            cd /home/frappe/frappe-bench
+            [ -n "$token" ] && grep -rIlF -- "$token" sites apps env 2>/dev/null && { echo "the build token was found in the image"; exit 1; }
+            grep -rIlE "https?://[^/@[:space:]\"]+:[^/@[:space:]\"]+@github\.com" sites apps 2>/dev/null && { echo "a GitHub URL with credentials was found in the image"; exit 1; }
+            exit 0
+          '
+          history="$(docker history --no-trunc "$IMAGE")"
+          if [ -n "$APPS_READ_TOKEN" ] && grep -qF -- "$APPS_READ_TOKEN" <<<"$history"; then
+            echo "::error::the build token is visible in the image history"; exit 1
+          fi
+          if grep -qE "https?://[^/@[:space:]]+:[^/@[:space:]]+@github\.com" <<<"$history"; then
+            echo "::error::a GitHub URL with credentials is visible in the image history"; exit 1
+          fi
           docker run --rm --entrypoint bash -e APPS "$IMAGE" -c '
             set -euo pipefail
             cd /home/frappe/frappe-bench
@@ -156,13 +174,7 @@ jobs:
             test -x /usr/lib/chromium/chromium-headless-shell || { echo "chromium-headless-shell missing"; exit 1; }
             if command -v wkhtmltopdf >/dev/null; then echo "note: wkhtmltopdf is present (layered image)"; fi
             test ! -e apps/frappe/.git || { echo ".git left in apps"; exit 1; }
-            if grep -rIl "x-access-token" sites env/lib/python*/site-packages --include="*.json" --include="*.txt" 2>/dev/null; then
-              echo "a clone URL with a token was found in the image"; exit 1
-            fi
           '
-          if docker history --no-trunc "$IMAGE" | grep -q "x-access-token"; then
-            echo "::error::a token is visible in the image history"; exit 1
-          fi
 
       - name: Login to GHCR
         uses: docker/login-action@v4
