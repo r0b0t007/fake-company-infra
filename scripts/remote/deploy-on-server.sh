@@ -63,13 +63,23 @@ dc config -q
 step "pull images"
 trap 'docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
 printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
-dc pull --quiet
+# frappe_docker's compose.yaml sets pull_policy: missing, so a plain pull keeps an image already
+# here under the same tag: a moving tag (test, prod) would never be updated. Always pull.
+dc pull --quiet --policy always
 # The token is no longer needed: do not leave it in ~/.docker/config.json.
 docker logout "$REGISTRY" >/dev/null
 trap - EXIT
 
 step "start the stack"
 dc up -d --remove-orphans
+
+step "check the running image"
+# The backend must run the image just pulled, not an older one kept under the same tag.
+img="$(dc config --images | grep -v -e '^mariadb' -e '^redis' | head -n 1)"
+want="$(docker image inspect "$img" --format '{{.Id}}')"
+have="$(docker inspect "$(dc ps -q backend)" --format '{{.Image}}')"
+[[ "$want" == "$have" ]] || { echo "backend runs $have, not $img ($want)" >&2; exit 1; }
+echo "$img ${want:7:12}"
 
 step "wait for the configurator"
 for _ in $(seq 1 60); do
