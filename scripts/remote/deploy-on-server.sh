@@ -75,9 +75,11 @@ dc up -d --remove-orphans
 
 step "check the running image"
 # The backend must run the image just pulled, not an older one kept under the same tag.
-img="$(dc config --images | grep -v -e '^mariadb' -e '^redis' | head -n 1)"
+# The image name comes from the backend container itself: the stack runs other images too (traefik).
+backend="$(dc ps -q backend)"
+img="$(docker inspect "$backend" --format '{{.Config.Image}}')"
 want="$(docker image inspect "$img" --format '{{.Id}}')"
-have="$(docker inspect "$(dc ps -q backend)" --format '{{.Image}}')"
+have="$(docker inspect "$backend" --format '{{.Image}}')"
 [[ "$want" == "$have" ]] || { echo "backend runs $have, not $img ($want)" >&2; exit 1; }
 echo "$img ${want:7:12}"
 
