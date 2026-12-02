@@ -60,6 +60,10 @@ fi
 step "check compose.yaml"
 dc config -q
 
+# A deploy that failed before its end left its images: free the space before pulling a new one.
+step "remove unused images"
+docker image prune -f | tail -n 1
+
 step "pull images"
 trap 'docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
 printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
@@ -127,6 +131,11 @@ if [[ -n "${DOMAIN:-}" ]]; then
 	step "host_name https://$DOMAIN"
 	bench --site "$SITE" set-config host_name "https://$DOMAIN"
 fi
+
+# Each deploy pulls a new image of several GB and leaves the previous one untagged: remove the
+# images no container uses, or the disk fills up after a few deploys.
+step "remove unused images"
+docker image prune -f | tail -n 1
 
 step "done"
 bench --site "$SITE" list-apps
