@@ -4,13 +4,15 @@
 # SMTP login in /etc/erp-monitor/smtp.curlrc (root only).
 #
 # Checks: disk, memory, load, the stack's containers, the site from the server itself, the TLS
-# certificate of the domain, and the public site of the other servers (PEERS): a server that is
+# certificate of the domain, the backups where erp-backup is installed (CHW-95), and the public
+# site of the other servers (PEERS): a server that is
 # down entirely is reported by another one. One email when a check fails, again every
 # REPEAT_HOURS while it stays failed, one when it is back; an email that could not be sent is
 # tried again the next minute. A summary every morning shows the monitor itself is alive.
 #
 # erp-monitor --test-mail sends a test email; erp-monitor --summary sends the summary now.
-# DRY_RUN=1 prints the emails instead; ERP_MONITOR_CONF and ERP_MONITOR_STATE move the files.
+# DRY_RUN=1 prints the emails instead; ERP_MONITOR_CONF, ERP_MONITOR_STATE, ERP_BACKUP_CONF and
+# ERP_BACKUP_STATE move the files.
 set -uo pipefail
 
 conf="${ERP_MONITOR_CONF:-/etc/erp-monitor/monitor.env}"
@@ -25,6 +27,10 @@ REPEAT_HOURS="${REPEAT_HOURS:-6}"
 CERT_DAYS="${CERT_DAYS:-14}"
 PEER_MAINTENANCE_MINUTES="${PEER_MAINTENANCE_MINUTES:-30}" # a peer answering 503 (migrate)
 SUMMARY_AT="${SUMMARY_AT:-0700}"      # HHMM, server time (UTC)
+BACKUP_DB_HOURS="${BACKUP_DB_HOURS:-7}"     # database backups run every 6 hours
+BACKUP_FULL_HOURS="${BACKUP_FULL_HOURS:-26}" # full backups once a day
+backup_conf="${ERP_BACKUP_CONF:-/etc/erp-backup/backup.env}"
+backup_state="${ERP_BACKUP_STATE:-/var/lib/erp-backup}"
 
 stack_dir="/opt/erp/$TENANT"
 state="${ERP_MONITOR_STATE:-/var/lib/erp-monitor}"
@@ -93,6 +99,16 @@ cert_days_left() {
 # A deploy holds the lock while it works. The holder is read from the kernel's lock table:
 # taking the lock to test it could make a deploy starting at that moment give up.
 deploying() { lslocks -n -o PATH 2>/dev/null | grep -qxF "$stack_dir/.deploy.lock"; }
+# Hours since the time written in a file of erp-backup's state; empty when there is none.
+backup_age() {
+	local t
+	t="$(cat "$backup_state/$1" 2>/dev/null)" && t="$(date -d "$t" +%s 2>/dev/null)" || return 0
+	echo $((($(date +%s) - t) / 3600))
+}
+backup_line() {
+	[[ -f "$backup_conf" ]] || { echo "non installée"; return; }
+	echo "base $(cat "$backup_state/last-db" 2>/dev/null || echo jamais), complète $(cat "$backup_state/last-full" 2>/dev/null || echo jamais)$([[ -f "$backup_state/error" ]] && echo " ; ÉCHEC : $(cat "$backup_state/error")")"
+}
 
 summary() {
 	local errors days stopped
@@ -110,6 +126,7 @@ Charge (5 min) : $(cut -d' ' -f2 /proc/loadavg) pour $(nproc) cœurs
 Services arrêtés : ${stopped:-aucun}
 Erreurs ERPNext des dernières 24 h (Error Log) : ${errors:-?}
 Certificat de ${DOMAIN:-(pas de domaine)} : ${days:-?} jours restants
+Dernière sauvegarde : $(backup_line)
 
 Ce message arrive chaque matin : s'il manque, la surveillance de ce serveur ne tourne plus."
 }
@@ -148,6 +165,17 @@ if ! deploying; then
 	code="$(ping_status "$local_url" "${curl_local[@]}")"
 	result site "$([[ "$code" == 200 ]] && echo 0 || echo 1)" \
 		"Le site $SITE ne répond pas sur $local_url depuis le serveur lui-même (/api/method/ping, HTTP $code)." 2
+fi
+
+# Backups: a failed run, or no good run for too long (a run that never started leaves no error).
+if [[ -f "$backup_conf" ]]; then
+	db_age="$(backup_age last-db)" full_age="$(backup_age last-full)"
+	backup_ok=0
+	[[ -f "$backup_state/error" ]] && backup_ok=1
+	[[ -n "$db_age" ]] && ((db_age < BACKUP_DB_HOURS)) || backup_ok=1
+	[[ -n "$full_age" ]] && ((full_age < BACKUP_FULL_HOURS)) || backup_ok=1
+	result sauvegarde "$backup_ok" "Sauvegardes : $(backup_line).
+Seuils : base de moins de $BACKUP_DB_HOURS h, complète de moins de $BACKUP_FULL_HOURS h. Détail : journalctl -u erp-backup"
 fi
 
 for peer in $PEERS; do

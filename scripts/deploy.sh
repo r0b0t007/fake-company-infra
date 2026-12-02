@@ -8,6 +8,9 @@
 #    pull, log out, up -d; on the first run create the site and install the apps in the
 #    tenant file order; then migrate. Secrets travel on SSH stdin only.
 #
+# With servers.<role>.snapshot_before_deploy: true, a Hetzner snapshot of the server is taken
+# first (labelled erp-pre-deploy=<tenant>-<role>), and those older than 7 days are deleted (CHW-95).
+#
 # The prod role needs --prod.
 #
 # Environment:
@@ -84,6 +87,22 @@ if [[ -z "$host" ]]; then
 	host="$(hcloud --context "$(get .hcloud_context)" server ip "$server")"
 fi
 [[ "$host" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "bad host: $host" >&2; exit 1; }
+
+if [[ "$(get ".servers.$role.snapshot_before_deploy")" == true ]]; then
+	command -v hcloud >/dev/null || { echo "hcloud is required for snapshot_before_deploy" >&2; exit 1; }
+	ctx="$(get .hcloud_context)"
+	label="erp-pre-deploy=$tenant-$role"
+	echo ">> snapshot of $server before the deploy (a few minutes; the server keeps running)"
+	hcloud --context "$ctx" server create-image --type snapshot --label "$label" \
+		--description "$tenant $role before deploy $(date -u '+%Y-%m-%d %H:%M UTC')" "$server"
+	# Keep 7 days of them: the daily Hetzner backups cover the longer past.
+	hcloud --context "$ctx" image list --type snapshot --selector "$label" -o json |
+		jq -r --argjson cutoff "$(($(date +%s) - 7 * 86400))" -f "$here/scripts/old-snapshots.jq" |
+		while read -r id; do
+			echo "delete snapshot $id (older than 7 days)"
+			hcloud --context "$ctx" image delete "$id"
+		done
+fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

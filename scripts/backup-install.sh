@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Install or update the backups of one tenant server (CHW-95).
+# Usage: scripts/backup-install.sh tenants/<tenant>.yml <role> [--prod]
+#
+# Copies scripts/remote/erp-backup.sh and its systemd timer to the server, writes
+# /etc/erp-backup/backup.env (no secret), the restic password and the rclone login (root only,
+# sent on SSH stdin), creates the repository if needed and runs a first full backup.
+# Running it again updates everything; the restic password of a server never changes.
+#
+# Repository: rclone:erp-backup:<backup.drive_folder>/<tenant>-<role>, a Google Drive folder.
+#
+# Secrets (tenants/<tenant>.secrets.yml): backup_restic_password, backup_rclone_token; optional
+# backup_rclone_client_id and backup_rclone_client_secret. See the example file and
+# docs/servers.md.
+#
+# Environment: SSH, DEPLOY_HOST, SOPS, as for scripts/deploy.sh.
+set -euo pipefail
+
+usage() { echo "usage: $0 tenants/<tenant>.yml <role> [--prod]" >&2; exit 2; }
+
+tenant_file="" role="" allow_prod=0
+for arg in "$@"; do
+	case "$arg" in
+		--prod) allow_prod=1 ;;
+		-*) usage ;;
+		*) if [[ -z "$tenant_file" ]]; then tenant_file="$arg"; elif [[ -z "$role" ]]; then role="$arg"; else usage; fi ;;
+	esac
+done
+[[ -n "$tenant_file" && -n "$role" ]] || usage
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SSH="${SSH:-ssh}"
+SOPS="${SOPS:-sops}"
+for tool in yq jq "$SOPS" "$SSH" tar; do
+	command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 1; }
+done
+[[ -f "$tenant_file" ]] || { echo "tenant file not found: $tenant_file" >&2; exit 1; }
+if [[ "$role" == prod && "$allow_prod" -ne 1 ]]; then
+	echo "refusing to touch prod without --prod" >&2
+	exit 1
+fi
+
+get() { yq -r "$1 // \"\"" "$tenant_file"; }
+tenant="$(get .tenant)"
+[[ "$tenant" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "bad tenant: $tenant" >&2; exit 1; }
+server="$(get ".servers.$role.name")"
+[[ -n "$server" ]] || { echo "no servers.$role in $tenant_file" >&2; exit 1; }
+admin_user="$(get .admin.user)"
+[[ "$admin_user" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] || { echo "bad admin.user: $admin_user" >&2; exit 1; }
+site="$(get ".stack.$role.site")"
+[[ "$site" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "no stack.$role.site" >&2; exit 1; }
+folder="$(get .backup.drive_folder)"
+[[ "$folder" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "backup.drive_folder: letters, digits, . _ - only" >&2; exit 1; }
+shared_drive="$(get .backup.shared_drive_id)"
+[[ "$shared_drive" =~ ^[A-Za-z0-9_-]*$ ]] || { echo "bad backup.shared_drive_id" >&2; exit 1; }
+
+secrets_file="${tenant_file%.yml}.secrets.yml"
+[[ "$(yq '.sops | type' "$secrets_file")" == "!!map" ]] ||
+	{ echo "$secrets_file is missing or not sops-encrypted" >&2; exit 1; }
+secrets_json="$("$SOPS" --decrypt --output-type json "$secrets_file")"
+secret() { # name [optional]
+	local v
+	v="$(jq -r --arg k "$1" '.[$k] // ""' <<<"$secrets_json")"
+	[[ "$v" != *$'\n'* ]] || { echo "secret $1 has a line break" >&2; exit 1; }
+	[[ -n "$v" || -n "${2:-}" ]] || { echo "secret $1 is empty (add it with sops edit $secrets_file)" >&2; exit 1; }
+	printf '%s' "$v"
+}
+password="$(secret backup_restic_password)"
+token="$(secret backup_rclone_token)"
+client_id="$(secret backup_rclone_client_id optional)"
+client_secret="$(secret backup_rclone_client_secret optional)"
+unset secrets_json
+# The token is the JSON printed by `rclone authorize`; rclone reads it from one line.
+token="$(jq -c . <<<"$token" 2>/dev/null)" && [[ "$token" == '{'*'"refresh_token"'* ]] ||
+	{ echo "backup_rclone_token is not the JSON printed by rclone authorize" >&2; exit 1; }
+
+host="${DEPLOY_HOST:-}"
+if [[ -z "$host" ]]; then
+	command -v hcloud >/dev/null || { echo "set DEPLOY_HOST or install hcloud" >&2; exit 1; }
+	host="$(hcloud --context "$(get .hcloud_context)" server ip "$server")"
+fi
+[[ "$host" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "bad host: $host" >&2; exit 1; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+cp "$here/scripts/remote/erp-backup.sh" "$here/scripts/remote/backup-setup.sh" "$work/"
+{
+	echo "# Written by scripts/backup-install.sh. No secret here."
+	printf 'TENANT=%q\nROLE=%q\nSITE=%q\nRESTIC_REPOSITORY=%q\n' \
+		"$tenant" "$role" "$site" "rclone:erp-backup:$folder/$tenant-$role"
+} > "$work/backup.env"
+
+ssh_opts=(-o ConnectionAttempts=6 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)
+target="$admin_user@$host"
+remote() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$SSH" "${ssh_opts[@]}" "$target" "$@"; }
+staging=".erp-backup-install"
+
+echo ">> copy the backup scripts to $target"
+tar -C "$work" -cf - erp-backup.sh backup-setup.sh backup.env |
+	remote "rm -rf ~/$staging && install -d -m 0700 ~/$staging && tar -C ~/$staging -xf -"
+
+echo ">> install on $server ($role); repository rclone:erp-backup:$folder/$tenant-$role"
+# Secrets on stdin only: the restic password, then the rclone.conf section. drive.file: rclone
+# sees only the files it created, not the rest of the Drive.
+{
+	printf '%s\n' "$password"
+	printf '[erp-backup]\ntype = drive\nscope = drive.file\ntoken = %s\n' "$token"
+	[[ -n "$shared_drive" ]] && printf 'team_drive = %s\n' "$shared_drive"
+	[[ -n "$client_id" ]] && printf 'client_id = %s\nclient_secret = %s\n' "$client_id" "$client_secret"
+	true
+} | remote "sudo bash ~/$staging/backup-setup.sh ~/$staging && rm -rf ~/$staging"
+echo ">> done. On the server: sudo erp-backup --snapshots, journalctl -u erp-backup"
