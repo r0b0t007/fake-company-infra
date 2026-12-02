@@ -80,7 +80,8 @@ if [[ "$token" != '{'* ]]; then
 	token="$(printf '%s' "$b64" | base64 -d 2>/dev/null | jq -r '.token // empty' 2>/dev/null)" || token=""
 	unset b64
 fi
-refresh_re='"refresh_token":"[^"]+"'
+# A real refresh token is long; a short value is a placeholder copied from an example.
+refresh_re='"refresh_token":"[A-Za-z0-9/_.-]{20,}"'
 token="$(jq -c . <<<"$token" 2>/dev/null)" && [[ "$token" == '{'* && "$token" =~ $refresh_re ]] ||
 	{ echo "backup_rclone_token is not what rclone authorize printed (or has no refresh token)" >&2; exit 1; }
 
