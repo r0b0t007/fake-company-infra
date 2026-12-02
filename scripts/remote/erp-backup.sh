@@ -158,6 +158,8 @@ restore_test() {
 
 	log "restic restore (latest full)"
 	restic restore "latest:$sites/$out_rel" --host "$backup_host" --tag full --target "$tmp"
+	# restic makes the target folder root-only; the container's user must read it.
+	chown -R --reference="$sites/$SITE/private/files" "$tmp"
 	restic snapshots latest --host "$backup_host" --tag full --compact | sed -n 3p
 	# Frappe creates encryption_key the first time it encrypts a password: a site without one has
 	# nothing to read back. One that has it must find it in its backup.

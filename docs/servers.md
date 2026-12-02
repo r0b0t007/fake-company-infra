@@ -159,6 +159,8 @@ r=$sites/<site>/private/erp-restore
 sudo erp-backup --restic restore <FULL_ID>:$p --target $r
 # Only when a db snapshot is newer than the full one: its database replaces the full one's.
 sudo bash -c "rm $r/*-database.sql" && sudo erp-backup --restic restore <DB_ID>:$p --target $r --include '*-database.sql'
+# restic makes the folder root-only: give it to the container's user.
+sudo chown -R --reference=$sites/<site>/private/files $r
 cd /opt/erp/<tenant>
 docker compose stop scheduler queue-short queue-long websocket
 docker compose exec backend bash
