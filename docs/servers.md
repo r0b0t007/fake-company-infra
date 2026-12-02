@@ -89,22 +89,22 @@ The marone test server uses `erp-test.maroneprofessional.com`: an A record at th
 
 `scripts/monitor-install.sh tenants/<tenant>.yml <role>` (prod needs `--prod`) installs `scripts/remote/erp-monitor.sh` on the server as `/usr/local/bin/erp-monitor`, run every minute as root by `erp-monitor.timer`, then sends a test email. Run it again after changing the script or the secrets.
 
-Checks, each emailed once when it fails, again every 6 hours while it stays failed, and once when it is back:
+Checks, each emailed once when it fails, again every 6 hours while it stays failed, and once when it is back. An email that could not be sent is tried again the next minute:
 
 | Check | Fails when | Emails after |
 | -- | -- | -- |
 | disque | `/` is 80 % used or more | 1 minute |
 | mémoire | less than 10 % of memory available | 5 minutes |
 | charge | 5-minute load above twice the cores | 5 minutes |
-| conteneurs | a service of the stack is not running (the configurator excepted) | 2 minutes |
-| site | `/api/method/ping` does not answer from the server itself, through the proxy when there is a domain | 2 minutes |
+| conteneurs | a service of the compose file is not running or its container is gone (the configurator excepted) | 2 minutes |
+| site | `/api/method/ping` does not answer 200 from the server itself: through the proxy when there is a domain, else on `stack.<role>.http_bind` | 2 minutes |
 | certificat | the domain's certificate ends in less than 14 days (checked hourly) | 1 check |
-| autre serveur | the public site of another role of the tenant does not answer | 2 minutes |
+| autre serveur | the public site of another role of the tenant does not answer 200 | 2 minutes; 30 minutes while it answers 503 (maintenance during its migrate) |
 
-The container and site checks wait while a deploy holds `/opt/erp/<tenant>/.deploy.lock`. Every day at 07:00 UTC a summary (disk, memory, load, containers, ERPNext Error Log entries of the last 24 hours, certificate) shows that the monitor itself runs: if it stops arriving, the monitor or the server is down. A server that is down entirely is reported by the other server (`autre serveur`), so each role with a domain watches the others.
+The container and site checks wait while a deploy holds `/opt/erp/<tenant>/.deploy.lock` (read with `lslocks`, never taken by the monitor). Docker calls have a time limit, so a stuck daemon does not stop the other alerts. Every day at 07:00 UTC a summary (disk, memory, load, containers, ERPNext Error Log entries of the last 24 hours, certificate) shows that the monitor itself runs: if it stops arriving, the monitor or the server is down. A server that is down entirely is reported by the other server (`autre serveur`), so each role with a domain watches the others.
 
 The alerts go to `alert_email` through the SMTP account in the tenant secrets (`alert_smtp_*`, see the example file). The SMTP login sits on the server in `/etc/erp-monitor/smtp.curlrc`, readable by root only.
 
 On the server: `journalctl -u erp-monitor` for the runs, `sudo erp-monitor --test-mail`, `sudo erp-monitor --summary`. `DRY_RUN=1` prints the emails instead of sending them.
 
-Hetzner Cloud has no alert rules of its own: disk, memory and load are checked here. The deploy removes unused images at its end, as each new image is several GB.
+Hetzner Cloud has no alert rules of its own: disk, memory and load are checked here. The deploy removes unused images before pulling and at its end, as each new image is several GB.

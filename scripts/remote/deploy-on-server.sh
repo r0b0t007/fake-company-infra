@@ -60,6 +60,10 @@ fi
 step "check compose.yaml"
 dc config -q
 
+# A deploy that failed before its end left its images: free the space before pulling a new one.
+step "remove unused images"
+docker image prune -f | tail -n 1
+
 step "pull images"
 trap 'docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
 printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin

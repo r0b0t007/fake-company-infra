@@ -49,6 +49,12 @@ admin_user="$(get .admin.user)"
 site="$(get ".stack.$role.site")"
 [[ "$site" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "no stack.$role.site" >&2; exit 1; }
 domain="$(get ".stack.$role.domain")"
+# Without a domain, the site is checked on its bound address (0.0.0.0 is reached on 127.0.0.1).
+http_bind="$(get ".stack.$role.http_bind")"
+http_bind="${http_bind:-127.0.0.1:8080}"
+[[ "$http_bind" == 0.0.0.0:* ]] && http_bind="127.0.0.1:${http_bind#0.0.0.0:}"
+local_url="http://$http_bind"
+[[ "$local_url" =~ ^http://[A-Za-z0-9.:-]+$ ]] || { echo "bad stack.$role.http_bind: $http_bind" >&2; exit 1; }
 peers="$(ROLE="$role" yq -r \
 	'.stack | to_entries | .[] | select(.key != env(ROLE) and (.value | tag) == "!!map" and .value.domain) | "https://" + .value.domain' \
 	"$tenant_file" | paste -sd' ' -)"
@@ -86,8 +92,8 @@ trap 'rm -rf "$work"' EXIT
 cp "$here/scripts/remote/erp-monitor.sh" "$here/scripts/remote/monitor-setup.sh" "$work/"
 {
 	echo "# Written by scripts/monitor-install.sh. No secret here."
-	printf 'TENANT=%q\nROLE=%q\nSITE=%q\nDOMAIN=%q\nPEERS=%q\nMAIL_FROM=%q\nMAIL_TO=%q\nSMTP_URL=%q\n' \
-		"$tenant" "$role" "$site" "$domain" "$peers" "$mail_from" "$mail_to" "$smtp_url"
+	printf 'TENANT=%q\nROLE=%q\nSITE=%q\nDOMAIN=%q\nLOCAL_URL=%q\nPEERS=%q\nMAIL_FROM=%q\nMAIL_TO=%q\nSMTP_URL=%q\n' \
+		"$tenant" "$role" "$site" "$domain" "$local_url" "$peers" "$mail_from" "$mail_to" "$smtp_url"
 } > "$work/monitor.env"
 
 ssh_opts=(-o ConnectionAttempts=6 -o ServerAliveInterval=15 -o ServerAliveCountMax=8)

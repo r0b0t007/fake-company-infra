@@ -22,7 +22,9 @@ After=docker.service
 Type=oneshot
 ExecStart=/usr/local/bin/erp-monitor
 Nice=10
-TimeoutStartSec=50
+# Each slow step has its own limit (Docker 20-40 s, HTTP 15 s, email 30 s); the timer skips a
+# minute while a run is still going.
+TimeoutStartSec=170
 EOF
 
 cat > /etc/systemd/system/erp-monitor.timer <<'EOF'
