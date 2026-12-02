@@ -28,6 +28,8 @@ fi
 unset password
 # rclone writes the refreshed Google token back into this file.
 mv "$conf/rclone.conf.new" "$conf/rclone.conf"
+# Back to the usual mask: apt and the packages must not create root-only files.
+umask 022
 
 apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq restic rclone >/dev/null
@@ -35,7 +37,6 @@ restic version
 rclone version | head -1
 install -m 0755 "$src/erp-backup.sh" /usr/local/bin/erp-backup
 install -m 0600 "$src/backup.env" "$conf/backup.env"
-umask 022
 
 cat > /etc/systemd/system/erp-backup.service <<'EOF'
 [Unit]
@@ -75,5 +76,5 @@ systemctl enable --now erp-backup.timer
 # The first run is a full one (no full backup yet). It runs under systemd, not this SSH
 # session: sending every file the first time can take long, and the session may drop.
 systemctl start --no-block erp-backup.service
-echo ">> backup run started (full when there is none from the last 20 h): journalctl -fu erp-backup"
+echo ">> backup run started (full when there is none from the last 25 h): journalctl -fu erp-backup"
 systemctl list-timers erp-backup.timer --no-pager | head -2

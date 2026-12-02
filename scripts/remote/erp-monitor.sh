@@ -27,8 +27,8 @@ REPEAT_HOURS="${REPEAT_HOURS:-6}"
 CERT_DAYS="${CERT_DAYS:-14}"
 PEER_MAINTENANCE_MINUTES="${PEER_MAINTENANCE_MINUTES:-30}" # a peer answering 503 (migrate)
 SUMMARY_AT="${SUMMARY_AT:-0700}"      # HHMM, server time (UTC)
-BACKUP_DB_HOURS="${BACKUP_DB_HOURS:-8}"     # database backups run every 6 hours
-BACKUP_FULL_HOURS="${BACKUP_FULL_HOURS:-26}" # full backups once a day
+BACKUP_DB_HOURS="${BACKUP_DB_HOURS:-9}"     # database backups every 6 hours; a run may wait 1 h for a deploy
+BACKUP_FULL_HOURS="${BACKUP_FULL_HOURS:-32}" # full backups daily at 01:00, a missed one caught up by the next run
 backup_conf="${ERP_BACKUP_CONF:-/etc/erp-backup/backup.env}"
 backup_state="${ERP_BACKUP_STATE:-/var/lib/erp-backup}"
 

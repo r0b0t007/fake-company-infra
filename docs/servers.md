@@ -100,7 +100,7 @@ Checks, each emailed once when it fails, again every 6 hours while it stays fail
 | site | `/api/method/ping` does not answer 200 from the server itself: through the proxy when there is a domain, else on `stack.<role>.http_bind` | 2 minutes |
 | certificat | the domain's certificate ends in less than 14 days (checked hourly) | 1 check |
 | autre serveur | the public site of another role of the tenant does not answer 200 | 2 minutes; 30 minutes while it answers 503 (maintenance during its migrate) |
-| sauvegarde | where backups are installed: the last backup, retention or check failed, or no good database backup for 8 hours or full backup for 26 hours (counted from the install before the first one) | 1 minute |
+| sauvegarde | where backups are installed: the last backup, retention or check failed, or no good database backup for 9 hours or full backup for 32 hours (counted from the install before the first one) | 1 minute |
 
 The container and site checks wait while a deploy holds `/opt/erp/<tenant>/.deploy.lock` (read with `lslocks`, never taken by the monitor). Docker calls have a time limit, so a stuck daemon does not stop the other alerts. Every day at 07:00 UTC a summary (disk, memory, load, containers, ERPNext Error Log entries of the last 24 hours, certificate) shows that the monitor itself runs: if it stops arriving, the monitor or the server is down. A server that is down entirely is reported by the other server (`autre serveur`), so each role with a domain watches the others.
 
@@ -117,7 +117,7 @@ Two layers, both checked by the monitor:
 | Layer | What | Kept | Where |
 | -- | -- | -- | -- |
 | Server image | Hetzner daily backup of the whole disk, prod only; a snapshot before each prod deploy (`servers.prod.snapshot_before_deploy`) | 7 daily images (window 10-14 UTC); pre-deploy snapshots 7 days | Hetzner |
-| ERPNext backup | `bench backup`: database (uncompressed, so restic deduplicates it) and site config every 6 hours (01, 07, 13, 19 UTC); public and private files with the first run 20 hours or more after the last full one (the 01:00 run, or the first one after a miss). Encrypted and compressed by restic | database-only: 2 days; full: 7 daily, 4 weekly, 12 monthly, 10 yearly | the client's Google Drive, `<backup.drive_folder>/<tenant>-<role>` |
+| ERPNext backup | `bench backup`: database (uncompressed, so restic deduplicates it) and site config every 6 hours (01, 07, 13, 19 UTC). The 01:00 run is full: it also sends the site's `public/files` and `private/files` folders as they are (only new or changed files travel; no tar copy on disk). A full run missed for 25 hours is done by the next run. Encrypted and compressed by restic | database-only: 2 days; full: 7 daily, 4 weekly, 12 monthly, 10 yearly | the client's Google Drive, `<backup.drive_folder>/<tenant>-<role>` |
 
 The ERPNext backups leave Hetzner, so a lost Hetzner account or region does not take them along. The trade-off of Drive: the server's Google token can delete what it wrote (a Storage Box can refuse that). Deleted files stay in the Drive trash for 30 days, and a Workspace admin can bring back emptied trash for 25 more days; the server images are a second copy. The token only reaches the files rclone created (`drive.file`), not the rest of the Drive.
 
@@ -133,15 +133,29 @@ The ERPNext backups leave Hetzner, so a lost Hetzner account or region does not 
    ```bash
    scripts/backup-install.sh tenants/<tenant>.yml <role>     # prod needs --prod
    ```
-   It installs restic and rclone, `/usr/local/bin/erp-backup` and `erp-backup.timer`, writes `/etc/erp-backup` (root only), creates the repository and starts a first full backup under systemd (follow it with `journalctl -fu erp-backup`). Running it again updates the scripts; it refuses a restic password different from the one on the server. Use rclone's own Google client as above: a token made with another client cannot be refreshed by this configuration.
+   It installs restic and rclone, `/usr/local/bin/erp-backup` and `erp-backup.timer`, writes `/etc/erp-backup` (root only), creates the repository and starts a first full backup under systemd (follow it with `journalctl -fu erp-backup`). Running it again updates the scripts; it refuses a restic password different from the one on the server.
 
-On the server: `sudo erp-backup --snapshots`, `sudo erp-backup --full`, `journalctl -u erp-backup`. A run waits while a deploy holds its lock. The full run applies the retention and, on Sundays, reads back 10 % of the data (`restic check`). A failed retention or check stays reported by the monitor until a later one succeeds.
+### The tenant's own Google client (recommended)
 
-`deploy.sh` takes the pre-deploy snapshot, retrying for about 30 minutes while Hetzner refuses it (its daily backup holds the server in the 10-14 UTC window). `SKIP_SNAPSHOT=1` deploys without one.
+The command above uses rclone's built-in Google client, which every rclone user shares: Google throttles it (`RATE_LIMIT_EXCEEDED`, opening the repository can take a minute, runs can time out). A client of the tenant's own has its own quota:
+
+1. In https://console.cloud.google.com, signed in with the client's Workspace account: create a project (e.g. "ERP sauvegardes"), enable the **Google Drive API**, set the OAuth consent screen to **Internal** (Workspace users only; its tokens do not expire after 7 days), then Credentials > Create credentials > OAuth client ID > **Desktop app**. Note the client ID and the client secret.
+2. Authorize with that client (PowerShell):
+   ```powershell
+   $cfg = '{"client_id":"<client ID>","client_secret":"<client secret>","scope":"drive.file"}'
+   rclone authorize "drive" ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cfg)).TrimEnd('='))
+   ```
+   The code it prints holds the client too: put it in `backup_rclone_token` as before and run `backup-install.sh` again.
+
+With `drive.file`, a client sees only the files it created: after a change of client, the repository made with the old one is invisible to the new one, which starts a new repository. Change the client before the first real backups, or keep the old token to read the old repository.
+
+On the server: `sudo erp-backup --snapshots`, `sudo erp-backup --full`, `journalctl -u erp-backup`. Backups and deploys wait for each other: both hold `/run/erp-backup.lock` while they work, so a deploy never recreates the containers under a backup or a restore test. The full run clears stale repository locks and forgets old snapshots; on Sundays it also prunes the repository and reads back 10 % of the data (`restic check`). A failed retention or check stays reported by the monitor until a later one succeeds.
+
+`deploy.sh` takes the pre-deploy snapshot after checking no other deploy runs on the server. While Hetzner answers that the server is locked (its daily backup, in the 10-14 UTC window) it retries for about 30 minutes; any other error stops the deploy. `SKIP_SNAPSHOT=1` deploys without one.
 
 ### Restore test
 
-`sudo erp-backup --restore-test` restores the latest full backup into a scratch site `restore-check.local` on the same server, with its scheduler paused and its emails muted, prints a few counts next to the live site's, then drops the scratch site. Run it after the install and then every month. It needs room for a second copy of the database.
+`sudo erp-backup --restore-test` restores the latest full backup (database and attachments) into a scratch site `restore-check.local` on the same server, with its scheduler paused and its emails muted. It prints a few counts next to the live site's, checks that every attachment record has its file on disk, then drops the scratch site. Run it after the install and then every month. It needs room for a second copy of the database and the attachments.
 
 ### Restore for real
 
@@ -149,27 +163,29 @@ A rebuilt server must not back up before the restore: its empty site would becom
 
 1. Rebuild the server and deploy: the stack runs with an empty site.
 2. Install the backups with the timer off: `scripts/backup-install.sh tenants/<tenant>.yml <role> --no-start` (`--prod` for prod).
-3. On the server, `sudo erp-backup --snapshots` and note two IDs (never `latest`): the newest `full` snapshot (files and site config) and the newest `db` one (database), if it is newer.
+3. On the server, `sudo erp-backup --snapshots` and note two IDs (never `latest`): the newest `full` snapshot (attachments and site config) and the newest `db` one (database), if it is newer than the full one.
 4. Restore:
 
 ```bash
 sites=/var/lib/docker/volumes/<project>_sites/_data
-p=$sites/<site>/private/erp-backup
-r=$sites/<site>/private/erp-restore
-sudo erp-backup --restic restore <FULL_ID>:$p --target $r
-# Only when a db snapshot is newer than the full one: its database replaces the full one's.
-sudo bash -c "rm $r/*-database.sql" && sudo erp-backup --restic restore <DB_ID>:$p --target $r --include '*-database.sql'
-# restic makes the folder root-only: give it to the container's user.
-sudo chown -R --reference=$sites/<site>/private/files $r
+s=$sites/<site>
+r=$s/private/erp-restore
 cd /opt/erp/<tenant>
 docker compose stop scheduler queue-short queue-long websocket
+# Database and site config from the full snapshot; the attachments straight into their folders.
+sudo erp-backup --restic restore <FULL_ID>:$s/private/erp-backup --target $r
+sudo erp-backup --restic restore <FULL_ID>:$s/public/files --target $s/public/files
+sudo erp-backup --restic restore <FULL_ID>:$s/private/files --target $s/private/files
+# Only when a db snapshot is newer than the full one: its database replaces the full one's.
+sudo bash -c "rm $r/*-database.sql" && sudo erp-backup --restic restore <DB_ID>:$s/private/erp-backup --target $r --include '*-database.sql'
+# restic makes what it creates root-only: give it all to the container's user.
+sudo chown -R --reference=$s/site_config.json $r $s/public/files $s/private/files
 docker compose exec backend bash
 # in the container, from /home/frappe/frappe-bench:
 d=sites/<site>/private/erp-restore
 bench --site <site> set-maintenance-mode on
 bench --site <site> set-config encryption_key "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["encryption_key"])' $d/*-site_config_backup.json)"   # skip if the backup has none
-pub="$(ls $d/*-files.tar | grep -v -- -private-files.tar)"
-bench --site <site> restore $d/*-database.sql --with-public-files "$pub" --with-private-files $d/*-private-files.tar --db-root-username root
+bench --site <site> restore $d/*-database.sql --db-root-username root
 bench --site <site> migrate
 bench --site <site> set-maintenance-mode off
 rm -rf $d

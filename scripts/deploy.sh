@@ -18,7 +18,7 @@
 #   DEPLOY_HOST  server address; default: hcloud server ip <servers.<role>.name>
 #   IMAGE_TAG    deploy this image tag instead of stack.<role>.tag
 #   SOPS         sops command (default: sops)
-#   SKIP_SNAPSHOT=1  no snapshot before the deploy, even where the tenant file asks for one
+#   SKIP_SNAPSHOT=1  no snapshot before the deploy, even where the tenant file asks for one (only 1 skips)
 set -euo pipefail
 
 usage() { echo "usage: $0 tenants/<tenant>.yml <role> [--prod]" >&2; exit 2; }
@@ -89,32 +89,6 @@ if [[ -z "$host" ]]; then
 fi
 [[ "$host" =~ ^[A-Za-z0-9.:-]+$ ]] || { echo "bad host: $host" >&2; exit 1; }
 
-if [[ "$(get ".servers.$role.snapshot_before_deploy")" == true && -z "${SKIP_SNAPSHOT:-}" ]]; then
-	command -v hcloud >/dev/null || { echo "hcloud is required for snapshot_before_deploy" >&2; exit 1; }
-	ctx="$(get .hcloud_context)"
-	label="erp-pre-deploy=$tenant-$role"
-	echo ">> snapshot of $server before the deploy (a few minutes; the server keeps running)"
-	# Hetzner refuses a new image while another action holds the server (its daily backup runs in
-	# the backup window): try again for about half an hour before giving up.
-	for attempt in $(seq 1 10); do
-		hcloud --context "$ctx" server create-image --type snapshot --label "$label" \
-			--description "$tenant $role before deploy $(date -u '+%Y-%m-%d %H:%M UTC')" "$server" && break
-		((attempt < 10)) || { echo "no snapshot after 10 tries; SKIP_SNAPSHOT=1 deploys without one" >&2; exit 1; }
-		echo "snapshot refused (try $attempt/10), again in 3 minutes"
-		sleep 180
-	done
-	# Keep 7 days of them: the daily Hetzner backups cover the longer past. Best effort: a failed
-	# cleanup must not stop the deploy.
-	{
-		hcloud --context "$ctx" image list --type snapshot --selector "$label" -o json |
-			jq -r --argjson cutoff "$(($(date +%s) - 7 * 86400))" -f "$here/scripts/old-snapshots.jq" |
-			while read -r id; do
-				echo "delete snapshot $id (older than 7 days)"
-				hcloud --context "$ctx" image delete "$id" </dev/null
-			done
-	} || echo "warning: old pre-deploy snapshots not cleaned up; see hcloud image list --selector $label" >&2
-fi
-
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -132,6 +106,40 @@ ssh_opts=(-o ConnectionAttempts=6 -o ServerAliveInterval=15 -o ServerAliveCountM
 target="$admin_user@$host"
 # Git Bash would rewrite /opt/erp/... in the remote commands given to a Windows ssh.exe.
 remote() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' "$SSH" "${ssh_opts[@]}" "$target" "$@"; }
+
+if [[ "$(get ".servers.$role.snapshot_before_deploy")" == true && "${SKIP_SNAPSHOT:-}" != 1 ]]; then
+	command -v hcloud >/dev/null || { echo "hcloud is required for snapshot_before_deploy" >&2; exit 1; }
+	# No snapshot for a deploy the server would refuse anyway.
+	remote "[ ! -e $remote_dir/.deploy.lock ] || flock -n $remote_dir/.deploy.lock true" ||
+		{ echo "another deploy is running on $server: tail -f $remote_dir/deploy.log" >&2; exit 1; }
+	ctx="$(get .hcloud_context)"
+	label="erp-pre-deploy=$tenant-$role"
+	echo ">> snapshot of $server before the deploy (a few minutes; the server keeps running)"
+	# Hetzner refuses a new image while another action holds the server (its daily backup runs in
+	# the backup window): try again for about half an hour. Any other error stops at once.
+	for attempt in $(seq 1 10); do
+		if out="$(hcloud --context "$ctx" server create-image --type snapshot --label "$label" \
+			--description "$tenant $role before deploy $(date -u '+%Y-%m-%d %H:%M UTC')" "$server" 2>&1)"; then
+			echo "$out"
+			break
+		fi
+		echo "$out" >&2
+		grep -qi locked <<<"$out" || { echo "snapshot failed; SKIP_SNAPSHOT=1 deploys without one" >&2; exit 1; }
+		((attempt < 10)) || { echo "server still locked after 10 tries; SKIP_SNAPSHOT=1 deploys without one" >&2; exit 1; }
+		echo "server locked by another action (try $attempt/10), again in 3 minutes"
+		sleep 180
+	done
+	# Keep 7 days of them: the daily Hetzner backups cover the longer past. Best effort: a failed
+	# cleanup must not stop the deploy.
+	{
+		hcloud --context "$ctx" image list --type snapshot --selector "$label" -o json |
+			jq -r --argjson cutoff "$(($(date +%s) - 7 * 86400))" -f "$here/scripts/old-snapshots.jq" |
+			while read -r id; do
+				echo "delete snapshot $id (older than 7 days)"
+				hcloud --context "$ctx" image delete "$id" </dev/null
+			done
+	} || echo "warning: old pre-deploy snapshots not cleaned up; see hcloud image list --selector $label" >&2
+fi
 
 echo ">> copy the stack to $target:$remote_dir"
 tar -C "$work" -cf - compose.yaml stack.env deploy-on-server.sh |

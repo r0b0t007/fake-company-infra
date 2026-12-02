@@ -72,14 +72,22 @@ password="$(secret backup_restic_password)"
 token="$(secret backup_rclone_token)"
 unset secrets_json
 # What `rclone authorize` printed: the token JSON (older rclone), or a base64 code (rclone 1.56
-# and later) holding {"token": "<that JSON>"}. rclone.conf takes the JSON, on one line.
+# and later) holding {"client_id", "client_secret", "token": "<that JSON>"}. The client is the
+# one the token was made with: empty for rclone's own (shared by all rclone users, so often
+# throttled by Google), else the tenant's Google Cloud client, which the token needs to refresh.
+# rclone.conf takes the token JSON, on one line.
+client_id="" client_secret=""
 if [[ "$token" != '{'* ]]; then
 	b64="${token//-/+}"
 	b64="${b64//_//}"
 	while ((${#b64} % 4)); do b64+="="; done
-	token="$(printf '%s' "$b64" | base64 -d 2>/dev/null | jq -r '.token // empty' 2>/dev/null)" || token=""
-	unset b64
+	decoded="$(printf '%s' "$b64" | base64 -d 2>/dev/null)" || decoded=""
+	token="$(jq -r '.token // empty' <<<"$decoded" 2>/dev/null)" || token=""
+	client_id="$(jq -r '.client_id // empty' <<<"$decoded" 2>/dev/null)" || client_id=""
+	client_secret="$(jq -r '.client_secret // empty' <<<"$decoded" 2>/dev/null)" || client_secret=""
+	unset b64 decoded
 fi
+[[ "$client_id$client_secret" =~ ^[A-Za-z0-9._-]*$ ]] || { echo "bad client in backup_rclone_token" >&2; exit 1; }
 # A real refresh token is long; a short value is a placeholder copied from an example.
 refresh_re='"refresh_token":"[A-Za-z0-9/_.-]{20,}"'
 token="$(jq -c . <<<"$token" 2>/dev/null)" && [[ "$token" == '{'* && "$token" =~ $refresh_re ]] ||
@@ -110,13 +118,15 @@ echo ">> copy the backup scripts to $target"
 tar -C "$work" -cf - erp-backup.sh backup-setup.sh backup.env |
 	remote "rm -rf ~/$staging && install -d -m 0700 ~/$staging && tar -C ~/$staging -xf -"
 
-echo ">> install on $server ($role); repository rclone:erp-backup:$folder/$tenant-$role"
+echo ">> install on $server ($role); repository rclone:erp-backup:$folder/$tenant-$role;" \
+	"Google client: $([[ -n "$client_id" ]] && echo "the tenant's own" || echo "rclone's shared one (often throttled)")"
 # Secrets on stdin only: the restic password, then the rclone.conf section. drive.file: rclone
 # sees only the files it created, not the rest of the Drive.
 {
 	printf '%s\n' "$password"
 	printf '[erp-backup]\ntype = drive\nscope = drive.file\ntoken = %s\n' "$token"
 	[[ -n "$shared_drive" ]] && printf 'team_drive = %s\n' "$shared_drive"
+	[[ -n "$client_id" ]] && printf 'client_id = %s\nclient_secret = %s\n' "$client_id" "$client_secret"
 	true
 } | remote "sudo bash ~/$staging/backup-setup.sh ~/$staging $setup_args && rm -rf ~/$staging"
 echo ">> done. On the server: sudo erp-backup --snapshots, journalctl -u erp-backup"
