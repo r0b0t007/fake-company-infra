@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
 # Install or update the backups of one tenant server (CHW-95).
-# Usage: scripts/backup-install.sh tenants/<tenant>.yml <role> [--prod]
+# Usage: scripts/backup-install.sh tenants/<tenant>.yml <role> [--prod] [--no-start]
 #
 # Copies scripts/remote/erp-backup.sh and its systemd timer to the server, writes
 # /etc/erp-backup/backup.env (no secret), the restic password and the rclone login (root only,
-# sent on SSH stdin), creates the repository if needed and runs a first full backup.
+# sent on SSH stdin), creates the repository if needed and starts a first full backup.
 # Running it again updates everything; the restic password of a server never changes.
+#
+# --no-start: timer off, no first backup. For a server rebuilt after a loss: its empty site must
+# not be backed up before the restore, or the retention would push out the last real backups.
 #
 # Repository: rclone:erp-backup:<backup.drive_folder>/<tenant>-<role>, a Google Drive folder.
 #
-# Secrets (tenants/<tenant>.secrets.yml): backup_restic_password, backup_rclone_token; optional
-# backup_rclone_client_id and backup_rclone_client_secret. See the example file and
-# docs/servers.md.
+# Secrets (tenants/<tenant>.secrets.yml): backup_restic_password, backup_rclone_token (from
+# rclone authorize, with rclone's own Google client). See docs/servers.md.
 #
 # Environment: SSH, DEPLOY_HOST, SOPS, as for scripts/deploy.sh.
 set -euo pipefail
 
-usage() { echo "usage: $0 tenants/<tenant>.yml <role> [--prod]" >&2; exit 2; }
+usage() { echo "usage: $0 tenants/<tenant>.yml <role> [--prod] [--no-start]" >&2; exit 2; }
 
-tenant_file="" role="" allow_prod=0
+tenant_file="" role="" allow_prod=0 setup_args=""
 for arg in "$@"; do
 	case "$arg" in
 		--prod) allow_prod=1 ;;
+		--no-start) setup_args="--no-start" ;;
 		-*) usage ;;
 		*) if [[ -z "$tenant_file" ]]; then tenant_file="$arg"; elif [[ -z "$role" ]]; then role="$arg"; else usage; fi ;;
 	esac
@@ -58,17 +61,15 @@ secrets_file="${tenant_file%.yml}.secrets.yml"
 [[ "$(yq '.sops | type' "$secrets_file")" == "!!map" ]] ||
 	{ echo "$secrets_file is missing or not sops-encrypted" >&2; exit 1; }
 secrets_json="$("$SOPS" --decrypt --output-type json "$secrets_file")"
-secret() { # name [optional]
+secret() {
 	local v
 	v="$(jq -r --arg k "$1" '.[$k] // ""' <<<"$secrets_json")"
-	[[ "$v" != *$'\n'* ]] || { echo "secret $1 has a line break" >&2; exit 1; }
-	[[ -n "$v" || -n "${2:-}" ]] || { echo "secret $1 is empty (add it with sops edit $secrets_file)" >&2; exit 1; }
+	[[ -n "$v" && "$v" != *$'\n'* ]] ||
+		{ echo "secret $1 is empty or has a line break (add it with sops edit $secrets_file)" >&2; exit 1; }
 	printf '%s' "$v"
 }
 password="$(secret backup_restic_password)"
 token="$(secret backup_rclone_token)"
-client_id="$(secret backup_rclone_client_id optional)"
-client_secret="$(secret backup_rclone_client_secret optional)"
 unset secrets_json
 # The token is the JSON printed by `rclone authorize`; rclone reads it from one line.
 token="$(jq -c . <<<"$token" 2>/dev/null)" && [[ "$token" == '{'*'"refresh_token"'* ]] ||
@@ -106,7 +107,6 @@ echo ">> install on $server ($role); repository rclone:erp-backup:$folder/$tenan
 	printf '%s\n' "$password"
 	printf '[erp-backup]\ntype = drive\nscope = drive.file\ntoken = %s\n' "$token"
 	[[ -n "$shared_drive" ]] && printf 'team_drive = %s\n' "$shared_drive"
-	[[ -n "$client_id" ]] && printf 'client_id = %s\nclient_secret = %s\n' "$client_id" "$client_secret"
 	true
-} | remote "sudo bash ~/$staging/backup-setup.sh ~/$staging && rm -rf ~/$staging"
+} | remote "sudo bash ~/$staging/backup-setup.sh ~/$staging $setup_args && rm -rf ~/$staging"
 echo ">> done. On the server: sudo erp-backup --snapshots, journalctl -u erp-backup"

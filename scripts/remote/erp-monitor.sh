@@ -27,7 +27,7 @@ REPEAT_HOURS="${REPEAT_HOURS:-6}"
 CERT_DAYS="${CERT_DAYS:-14}"
 PEER_MAINTENANCE_MINUTES="${PEER_MAINTENANCE_MINUTES:-30}" # a peer answering 503 (migrate)
 SUMMARY_AT="${SUMMARY_AT:-0700}"      # HHMM, server time (UTC)
-BACKUP_DB_HOURS="${BACKUP_DB_HOURS:-7}"     # database backups run every 6 hours
+BACKUP_DB_HOURS="${BACKUP_DB_HOURS:-8}"     # database backups run every 6 hours
 BACKUP_FULL_HOURS="${BACKUP_FULL_HOURS:-26}" # full backups once a day
 backup_conf="${ERP_BACKUP_CONF:-/etc/erp-backup/backup.env}"
 backup_state="${ERP_BACKUP_STATE:-/var/lib/erp-backup}"
@@ -99,15 +99,23 @@ cert_days_left() {
 # A deploy holds the lock while it works. The holder is read from the kernel's lock table:
 # taking the lock to test it could make a deploy starting at that moment give up.
 deploying() { lslocks -n -o PATH 2>/dev/null | grep -qxF "$stack_dir/.deploy.lock"; }
-# Hours since the time written in a file of erp-backup's state; empty when there is none.
+# Hours since the time written in a file of erp-backup's state. Before the first good backup,
+# hours since the install (backup.env written), so the first run has time to finish.
 backup_age() {
 	local t
-	t="$(cat "$backup_state/$1" 2>/dev/null)" && t="$(date -d "$t" +%s 2>/dev/null)" || return 0
+	# date -d "" is today's midnight, not an error: test the file first.
+	t="$(cat "$backup_state/$1" 2>/dev/null)" && [[ -n "$t" ]] && t="$(date -d "$t" +%s 2>/dev/null)" ||
+		t="$(stat -c %Y "$backup_conf")"
 	echo $((($(date +%s) - t) / 3600))
 }
 backup_line() {
 	[[ -f "$backup_conf" ]] || { echo "non installée"; return; }
-	echo "base $(cat "$backup_state/last-db" 2>/dev/null || echo jamais), complète $(cat "$backup_state/last-full" 2>/dev/null || echo jamais)$([[ -f "$backup_state/error" ]] && echo " ; ÉCHEC : $(cat "$backup_state/error")")"
+	local f line
+	line="base $(cat "$backup_state/last-db" 2>/dev/null || echo jamais), complète $(cat "$backup_state/last-full" 2>/dev/null || echo jamais)"
+	for f in error check-error; do
+		[[ -f "$backup_state/$f" ]] && line+=" ; ÉCHEC : $(cat "$backup_state/$f")"
+	done
+	echo "$line"
 }
 
 summary() {
@@ -171,9 +179,8 @@ fi
 if [[ -f "$backup_conf" ]]; then
 	db_age="$(backup_age last-db)" full_age="$(backup_age last-full)"
 	backup_ok=0
-	[[ -f "$backup_state/error" ]] && backup_ok=1
-	[[ -n "$db_age" ]] && ((db_age < BACKUP_DB_HOURS)) || backup_ok=1
-	[[ -n "$full_age" ]] && ((full_age < BACKUP_FULL_HOURS)) || backup_ok=1
+	[[ -f "$backup_state/error" || -f "$backup_state/check-error" ]] && backup_ok=1
+	((db_age < BACKUP_DB_HOURS && full_age < BACKUP_FULL_HOURS)) || backup_ok=1
 	result sauvegarde "$backup_ok" "Sauvegardes : $(backup_line).
 Seuils : base de moins de $BACKUP_DB_HOURS h, complète de moins de $BACKUP_FULL_HOURS h. Détail : journalctl -u erp-backup"
 fi
