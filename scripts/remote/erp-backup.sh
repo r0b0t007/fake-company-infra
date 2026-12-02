@@ -159,8 +159,13 @@ restore_test() {
 	log "restic restore (latest full)"
 	restic restore "latest:$sites/$out_rel" --host "$backup_host" --tag full --target "$tmp"
 	restic snapshots latest --host "$backup_host" --tag full --compact | sed -n 3p
-	grep -q '"encryption_key"' "$tmp"/*-site_config_backup.json ||
-		{ echo "the backup has no encryption_key: saved passwords could not be read back" >&2; return 1; }
+	# Frappe creates encryption_key the first time it encrypts a password: a site without one has
+	# nothing to read back. One that has it must find it in its backup.
+	if grep -q '"encryption_key"' "$sites/$SITE/site_config.json" &&
+		! grep -q '"encryption_key"' "$tmp"/*-site_config_backup.json; then
+		echo "the backup has no encryption_key: saved passwords could not be read back" >&2
+		return 1
+	fi
 
 	log "new site $check_site and restore"
 	printf '%s\n' "$db_root" | dc exec -T backend bash -c '
@@ -174,8 +179,9 @@ restore_test() {
 			--db-root-password "$db_root" --admin-password "$(head -c 24 /dev/urandom | base64)" >/dev/null
 		bench --site "$site" set-config -p pause_scheduler 1
 		bench --site "$site" set-config -p mute_emails 1
-		# The original key, so saved passwords can be read as after a real restore.
-		bench --site "$site" set-config encryption_key "$(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))[\"encryption_key\"])" "$dir"/*-site_config_backup.json)"
+		# The original key, if the site has one, so saved passwords read as after a real restore.
+		key="$(python3 -c "import json, sys; print(json.load(open(sys.argv[1])).get(\"encryption_key\", \"\"))" "$dir"/*-site_config_backup.json)"
+		[[ -z "$key" ]] || bench --site "$site" set-config encryption_key "$key"
 		bench --site "$site" restore "$sql" --with-public-files "$pub" --with-private-files "$priv" \
 			--db-root-username root --db-root-password "$db_root" --force
 		# Again after the restore, in case it rewrote the site config.

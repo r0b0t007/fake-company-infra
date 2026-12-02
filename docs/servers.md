@@ -165,7 +165,7 @@ docker compose exec backend bash
 # in the container, from /home/frappe/frappe-bench:
 d=sites/<site>/private/erp-restore
 bench --site <site> set-maintenance-mode on
-bench --site <site> set-config encryption_key "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["encryption_key"])' $d/*-site_config_backup.json)"
+bench --site <site> set-config encryption_key "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["encryption_key"])' $d/*-site_config_backup.json)"   # skip if the backup has none
 pub="$(ls $d/*-files.tar | grep -v -- -private-files.tar)"
 bench --site <site> restore $d/*-database.sql --with-public-files "$pub" --with-private-files $d/*-private-files.tar --db-root-username root
 bench --site <site> migrate
