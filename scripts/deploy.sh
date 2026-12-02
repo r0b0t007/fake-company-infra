@@ -78,8 +78,20 @@ secret() {
 	printf '%s' "$v"
 }
 ghcr_token="$(secret ghcr_pull_token)"
-db_root_password="$(secret db_root_password)"
-admin_password="$(secret admin_password)"
+# Passwords per role: <name>_<role> when it exists, else <name>. Prod never falls back to the
+# shared one, so it never runs with the test passwords.
+role_secret() {
+	if [[ -n "$(jq -r --arg k "$1_$role" '.[$k] // ""' <<<"$secrets_json")" ]]; then
+		secret "$1_$role"
+	elif [[ "$role" == prod ]]; then
+		echo "secret $1_prod is required for prod" >&2
+		exit 1
+	else
+		secret "$1"
+	fi
+}
+db_root_password="$(role_secret db_root_password)"
+admin_password="$(role_secret admin_password)"
 unset secrets_json
 
 host="${DEPLOY_HOST:-}"

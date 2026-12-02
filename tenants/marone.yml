@@ -73,3 +73,10 @@ stack:
     # (Squarespace); the apex and www stay on the client's online shop.
     domain: erp-test.maroneprofessional.com
     letsencrypt_email: info@maroneprofessional.com
+  prod:
+    tag: prod
+    site: erp.maroneprofessional.com
+    http_bind: 127.0.0.1:8080
+    # A record erp -> the prod server, at the domain's DNS host (Squarespace).
+    domain: erp.maroneprofessional.com
+    letsencrypt_email: info@maroneprofessional.com
