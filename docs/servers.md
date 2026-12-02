@@ -145,7 +145,13 @@ The command above uses rclone's built-in Google client, which every rclone user 
    $cfg = '{"client_id":"<client ID>","client_secret":"<client secret>","scope":"drive.file"}'
    rclone authorize "drive" ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($cfg)).TrimEnd('='))
    ```
-   The code it prints holds the client too: put it in `backup_rclone_token` as before and run `backup-install.sh` again.
+   Put the code it prints in `backup_rclone_token` as before. The code does not hold the client: add it too, from the JSON file Google gives when the client is created (Download JSON), without copying the values by hand:
+   ```powershell
+   $c = (Get-Content <path to client_secret_….json> -Raw | ConvertFrom-Json).installed
+   $c.client_id | ConvertTo-Json | sops set --value-stdin tenants\<tenant>.secrets.yml '["backup_rclone_client_id"]'
+   $c.client_secret | ConvertTo-Json | sops set --value-stdin tenants\<tenant>.secrets.yml '["backup_rclone_client_secret"]'
+   ```
+   Then run `backup-install.sh` again. It renews the token once during the install: a token made with another client than the one in the secrets stops it there (`unauthorized_client`), instead of failing an hour later.
 
 With `drive.file`, a client sees only the files it created: after a change of client, the repository made with the old one is invisible to the new one, which starts a new repository. Change the client before the first real backups, or keep the old token to read the old repository.
 

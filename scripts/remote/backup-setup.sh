@@ -38,6 +38,20 @@ rclone version | head -1
 install -m 0755 "$src/erp-backup.sh" /usr/local/bin/erp-backup
 install -m 0600 "$src/backup.env" "$conf/backup.env"
 
+# A token made with another Google client than the one in rclone.conf works for its first hour,
+# then cannot be renewed: renew it now, on a copy marked expired, to find out at install time.
+check="$(mktemp)"
+sed -E 's/"expiry":"[^"]*"/"expiry":"2000-01-01T00:00:00Z"/' "$conf/rclone.conf" > "$check"
+if ! RCLONE_CONFIG="$check" timeout 120 rclone lsd erp-backup: >/dev/null 2>"$check.err"; then
+	reason="$(grep -oE 'unauthorized_client|invalid_grant|invalid_client|rateLimitExceeded' "$check.err" | head -1)"
+	rm -f "$check" "$check.err"
+	echo "the Google token could not be renewed (${reason:-see rclone}): it was made with another" \
+		"client than backup_rclone_client_id, or it was revoked" >&2
+	exit 1
+fi
+rm -f "$check" "$check.err"
+echo ">> Google token renewal OK"
+
 cat > /etc/systemd/system/erp-backup.service <<'EOF'
 [Unit]
 Description=ERP backup to the restic repository (CHW-95)

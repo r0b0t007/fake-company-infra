@@ -70,12 +70,17 @@ secret() {
 }
 password="$(secret backup_restic_password)"
 token="$(secret backup_rclone_token)"
+# The tenant's own Google client, when the token was made with it (see docs/servers.md): the
+# token can only be renewed by the client that made it. Empty: rclone's shared client.
+own_client_id="$(jq -r '.backup_rclone_client_id // ""' <<<"$secrets_json")"
+own_client_secret="$(jq -r '.backup_rclone_client_secret // ""' <<<"$secrets_json")"
 unset secrets_json
+[[ -n "$own_client_id" && -n "$own_client_secret" || -z "$own_client_id$own_client_secret" ]] ||
+	{ echo "set both backup_rclone_client_id and backup_rclone_client_secret, or neither" >&2; exit 1; }
 # What `rclone authorize` printed: the token JSON (older rclone), or a base64 code (rclone 1.56
-# and later) holding {"client_id", "client_secret", "token": "<that JSON>"}. The client is the
-# one the token was made with: empty for rclone's own (shared by all rclone users, so often
-# throttled by Google), else the tenant's Google Cloud client, which the token needs to refresh.
-# rclone.conf takes the token JSON, on one line.
+# and later) holding {"token": "<that JSON>"}, sometimes with the client too. The client wins
+# from the code when it is there, else the secrets. Empty: rclone's own client, shared by all
+# rclone users and often throttled by Google. rclone.conf takes the token JSON, on one line.
 client_id="" client_secret=""
 if [[ "$token" != '{'* ]]; then
 	b64="${token//-/+}"
@@ -87,7 +92,11 @@ if [[ "$token" != '{'* ]]; then
 	client_secret="$(jq -r '.client_secret // empty' <<<"$decoded" 2>/dev/null)" || client_secret=""
 	unset b64 decoded
 fi
-[[ "$client_id$client_secret" =~ ^[A-Za-z0-9._-]*$ ]] || { echo "bad client in backup_rclone_token" >&2; exit 1; }
+if [[ -z "$client_id" ]]; then
+	client_id="$own_client_id" client_secret="$own_client_secret"
+fi
+unset own_client_id own_client_secret
+[[ "$client_id$client_secret" =~ ^[A-Za-z0-9._-]*$ ]] || { echo "bad Google client id or secret" >&2; exit 1; }
 # A real refresh token is long; a short value is a placeholder copied from an example.
 refresh_re='"refresh_token":"[A-Za-z0-9/_.-]{20,}"'
 token="$(jq -c . <<<"$token" 2>/dev/null)" && [[ "$token" == '{'* && "$token" =~ $refresh_re ]] ||
