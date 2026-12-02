@@ -128,6 +128,11 @@ if [[ -n "${DOMAIN:-}" ]]; then
 	bench --site "$SITE" set-config host_name "https://$DOMAIN"
 fi
 
+# Each deploy pulls a new image of several GB and leaves the previous one untagged: remove the
+# images no container uses, or the disk fills up after a few deploys.
+step "remove unused images"
+docker image prune -f | tail -n 1
+
 step "done"
 bench --site "$SITE" list-apps
 dc ps
