@@ -21,6 +21,8 @@ servers:
     type: cx33
     location: nbg1
     firewall: marone-erp-fw # SSH from the admin IP only
+    # Hetzner daily backups are on for this server (7 images, window 10-14 UTC) since 2026-12-02.
+    snapshot_before_deploy: true # scripts/deploy.sh (CHW-95)
 
 # Apps baked into the image (CHW-93), in install order: the order of the tenant dev site.
 # The app name is the last part of the URL. private: true means the build reads the repo
@@ -41,6 +43,13 @@ apps:
   - url: https://github.com/r0b0t007/marone_custom
     branch: main
     private: true
+
+# Backups (CHW-95): scripts/backup-install.sh. restic, encrypted, to the Google Drive of the
+# account authorized in backup_rclone_token, folder <drive_folder>/<tenant>-<role>.
+# shared_drive_id: set it to use a shared drive instead of that account's My Drive.
+backup:
+  drive_folder: erp-backups
+  shared_drive_id: ""
 
 # ERPNext stack (CHW-93). Read by scripts/stack-config.sh, scripts/deploy.sh and the
 # build-image workflow. One block per server role; a role without a block cannot be deployed.

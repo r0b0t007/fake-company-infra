@@ -43,6 +43,16 @@ done
 dc() { docker compose -f "$dir/compose.yaml" "$@"; }
 step() { printf '\n>> %s  [%s]\n' "$*" "$(date -u +%H:%M:%S)"; }
 
+# A deploy recreates the containers a backup or a restore test works in (CHW-95): wait for the
+# running one, and hold the backups' lock until the worker ends. Read-only is enough for flock.
+if [[ -e /run/erp-backup.lock ]]; then
+	exec 7< /run/erp-backup.lock
+	if ! flock -n 7; then
+		step "wait for the running backup"
+		flock -w 3600 7 || { echo "a backup still runs after an hour"; exit 1; }
+	fi
+fi
+
 # The db container reads the root password from this file (compose.mariadb-secrets.yaml).
 # The folder is 0700, so only the admin user and root can reach the file on the host.
 install -d -m 0700 "$dir/secrets"
