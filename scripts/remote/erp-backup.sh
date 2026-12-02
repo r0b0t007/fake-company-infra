@@ -195,8 +195,10 @@ restore_test() {
 	local dt live restored bad=0
 	printf '%-18s %8s %8s\n' DocType live restauré
 	for dt in User Customer Supplier Item "Sales Invoice" "Purchase Invoice" "Journal Entry" "Stock Ledger Entry" File; do
+		# bench execute prints nothing for a result of 0.
 		live="$(bench --site "$SITE" execute frappe.db.count --args "[\"$dt\"]" | tail -1)"
 		restored="$(bench --site "$check_site" execute frappe.db.count --args "[\"$dt\"]" | tail -1)"
+		live="${live:-0}" restored="${restored:-0}"
 		printf '%-18s %8s %8s\n' "$dt" "$live" "$restored"
 		[[ "$restored" =~ ^[0-9]+$ && "$live" =~ ^[0-9]+$ ]] || { bad=1; continue; }
 		# Nothing restored where the live site has data: a wrong or empty backup.
