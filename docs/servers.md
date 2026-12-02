@@ -128,7 +128,7 @@ The ERPNext backups leave Hetzner, so a lost Hetzner account or region does not 
    winget install Rclone.Rclone
    rclone authorize "drive" "eyJzY29wZSI6ImRyaXZlLmZpbGUifQ"   # the base64 of {"scope":"drive.file"}
    ```
-   Copy the JSON it prints (one line, `{"access_token":...}`) into `backup_rclone_token` with `sops edit tenants/<tenant>.secrets.yml`. `backup_restic_password` must be set too; keep a copy of it in the password manager: without it, the backups cannot be read.
+   Copy what it prints between the arrows (a code starting with `eyJ` on recent rclone, a JSON line `{"access_token":...}` on older ones), in single quotes, into `backup_rclone_token` with `sops edit tenants/<tenant>.secrets.yml`. `backup_restic_password` must be set too; keep a copy of it in the password manager: without it, the backups cannot be read.
 2. Run, as for a deploy:
    ```bash
    scripts/backup-install.sh tenants/<tenant>.yml <role>     # prod needs --prod

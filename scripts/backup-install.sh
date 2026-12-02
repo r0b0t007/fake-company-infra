@@ -71,9 +71,18 @@ secret() {
 password="$(secret backup_restic_password)"
 token="$(secret backup_rclone_token)"
 unset secrets_json
-# The token is the JSON printed by `rclone authorize`; rclone reads it from one line.
-token="$(jq -c . <<<"$token" 2>/dev/null)" && [[ "$token" == '{'*'"refresh_token"'* ]] ||
-	{ echo "backup_rclone_token is not the JSON printed by rclone authorize" >&2; exit 1; }
+# What `rclone authorize` printed: the token JSON (older rclone), or a base64 code (rclone 1.56
+# and later) holding {"token": "<that JSON>"}. rclone.conf takes the JSON, on one line.
+if [[ "$token" != '{'* ]]; then
+	b64="${token//-/+}"
+	b64="${b64//_//}"
+	while ((${#b64} % 4)); do b64+="="; done
+	token="$(printf '%s' "$b64" | base64 -d 2>/dev/null | jq -r '.token // empty' 2>/dev/null)" || token=""
+	unset b64
+fi
+refresh_re='"refresh_token":"[^"]+"'
+token="$(jq -c . <<<"$token" 2>/dev/null)" && [[ "$token" == '{'* && "$token" =~ $refresh_re ]] ||
+	{ echo "backup_rclone_token is not what rclone authorize printed (or has no refresh token)" >&2; exit 1; }
 
 host="${DEPLOY_HOST:-}"
 if [[ -z "$host" ]]; then
