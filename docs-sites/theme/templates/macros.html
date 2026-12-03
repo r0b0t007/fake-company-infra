@@ -1,0 +1,28 @@
+{% macro role_chip(roles, key, root) -%}
+<span class="chip" style="--chip: {{ roles[key].color }}">{{ roles[key].label }}</span>
+{%- endmacro %}
+
+{% macro media_img(missing, root, path, alt, cls='shot') -%}
+{% if path in missing %}
+<div class="{{ cls }} placeholder" role="img" aria-label="{{ alt }}">Capture à venir</div>
+{% else %}
+<button class="{{ cls }} zoomable" type="button" data-full="{{ root }}media/{{ path }}" aria-label="Agrandir : {{ alt }}">
+  <img src="{{ root }}media/{{ path }}" alt="{{ alt }}" loading="lazy">
+</button>
+{% endif %}
+{%- endmacro %}
+
+{% macro video(missing, root, flow) -%}
+{% if (flow.slug ~ '.mp4') in missing %}
+<div class="video placeholder">Vidéo à venir</div>
+{% else %}
+<video class="video" controls preload="none" playsinline poster="{{ root }}media/{{ flow.slug }}.jpg">
+  <source src="{{ root }}media/{{ flow.slug }}.mp4" type="video/mp4">
+  Votre navigateur ne lit pas cette vidéo : <a href="{{ root }}media/{{ flow.slug }}.mp4">la télécharger</a>.
+</video>
+{% endif %}
+{%- endmacro %}
+
+{% macro mermaid(source) -%}
+<div class="chart"><pre class="mermaid">{{ source }}</pre></div>
+{%- endmacro %}

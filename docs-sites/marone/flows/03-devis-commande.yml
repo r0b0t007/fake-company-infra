@@ -1,0 +1,118 @@
+slug: devis-commande
+number: "03"
+group: ventes
+title: Devis et commande client
+short: Devis et commande
+summary: Le commercial prépare le devis ; quand le client accepte, il le transforme en commande sans rien retaper. La Direction valide ce qui sort des règles.
+roles: [commercial, direction, gestionnaire]
+chart: |
+  flowchart TB
+    subgraph COM["Commercial (ou Gestionnaire)"]
+      direction TB
+      C1["Devis : client,<br/>articles, quantités"] --> C2["Enregistrer"]
+      C2 --> C3{"Prix sous la liste<br/>ou article sans prix ?"}
+      C3 -- "non" --> C4["Valider le devis,<br/>l’envoyer au client"]
+      C4 --> C5{"Le client accepte ?"}
+      C5 -- "oui" --> C6["Créer → Commande client :<br/>date de livraison, dépôt"]
+      C6 --> C7{"Limite de crédit<br/>dépassée ?"}
+      C7 -- "non" --> C8(["Commande validée :<br/>part au magasin"])
+      C5 -- "non" --> C9["Le devis expire<br/>ou est annulé"]
+    end
+    subgraph DIR["Direction"]
+      direction TB
+      D1["Vérifier le prix<br/>et valider le devis"]
+      D2["Vérifier le client<br/>et valider la commande"]
+    end
+    C3 -- "oui" --> D1 --> C4
+    C7 -- "oui" --> D2 --> C8
+    style COM fill:#e3e9f8,stroke:#4a6fd1
+    style DIR fill:#fdeadf,stroke:#f79667
+documents:
+  - name: Devis
+    by: [commercial, gestionnaire, direction]
+    effect: L’offre au client. Ne touche ni le stock ni la comptabilité.
+  - name: Commande client
+    by: [commercial, gestionnaire, direction]
+    effect: L’engagement du client. Réserve les quantités et prépare la livraison ; contrôle la limite de crédit.
+steps:
+  - id: "01"
+    role: commercial
+    title: Ouvrir un nouveau devis
+    text: "<strong>Vente → Devis → + Ajouter</strong>. La série D-AA-MM- se remplit toute seule : le numéro suit le mois."
+    do:
+      - goto: /app/quotation/new
+  - id: "02"
+    role: commercial
+    title: Choisir le client et les articles
+    text: Le client, puis une ligne par article avec sa quantité. Les prix viennent de la liste de prix du client. Le commercial voit prix et montants, jamais le coût ni la marge.
+    do:
+      - link: {name: party_name, value: "Pâtisserie Exemple Tétouan"}
+      - row: {table: items, index: 1, field: item_code, value: "DEMO-COL-ROUGE", link: true}
+      - row: {table: items, index: 1, field: qty, value: "24"}
+      - row: {table: items, add: true, field: item_code, value: "DEMO-SPRAY-OR", link: true}
+      - row: {table: items, index: last, field: qty, value: "6"}
+  - id: "03"
+    role: commercial
+    title: Enregistrer, puis Valider
+    text: "<strong>Enregistrer</strong> garde un brouillon modifiable. <strong>Valider</strong> fige le devis : c’est la version envoyée au client (Imprimer → PDF, ou E-mail)."
+    do:
+      - save: true
+      - submit: true
+  - id: "04"
+    role: commercial
+    title: "Sous le prix de la liste : la Direction valide"
+    text: Si une ligne est en dessous du prix de la liste de référence, ou si l’article n’a pas de prix, le commercial peut enregistrer mais pas valider. Le message dit quelle ligne pose problème ; la Direction ouvre le devis et le valide si elle est d’accord.
+    do:
+      - goto: /app/quotation/new
+      - link: {name: party_name, value: "Pâtisserie Exemple Tétouan"}
+      - row: {table: items, index: 1, field: item_code, value: "DEMO-COL-ROUGE", link: true}
+      - row: {table: items, index: 1, field: qty, value: "12"}
+      - row: {table: items, index: 1, field: rate, value: "39"}
+      - save: true
+      - submit: {expect_error: true}
+  - id: "05"
+    role: commercial
+    title: "Le client accepte : Créer → Commande client"
+    text: "Sur le devis validé, <strong>Créer → Commande client</strong>. Tout est repris : client, articles, prix."
+    do:
+      - open: {doctype: Quotation, filters: {party_name: "Pâtisserie Exemple Tétouan", docstatus: 1}}
+      - create: "Commande client"
+  - id: "06"
+    role: commercial
+    title: Date de livraison et dépôt, puis Valider
+    text: Indiquez la <strong>date de livraison</strong> prévue et le <strong>dépôt</strong> qui livre, enregistrez et validez. La commande apparaît chez le magasinier.
+    do:
+      - field: {name: delivery_date, value: "{date+3}"}
+      - link: {name: set_warehouse, value: "Wilaya"}
+      - save: true
+      - submit: true
+  - id: "07"
+    role: commercial
+    title: Limite de crédit dépassée
+    text: Si la commande fait dépasser au client sa limite de crédit, la validation est refusée au commercial avec le message « Limite de crédit dépassée ». La commande reste enregistrée.
+    do:
+      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 0}}
+      - submit: {expect_error: true}
+  - id: "08"
+    role: direction
+    title: La Direction valide la commande
+    text: La Direction ouvre la commande, vérifie le client (encours, retards de paiement) et la valide si elle est d’accord. Elle seule peut le faire.
+    do:
+      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 0}}
+      - submit: true
+checks:
+  - when: Ligne sous le prix de la liste de référence.
+    then: Validation réservée à la Direction. Le message dit quelle ligne et quel prix minimum.
+  - when: Article sans prix de référence.
+    then: Validation réservée à la Direction.
+  - when: Commande au-dessus de la limite de crédit du client.
+    then: Validation réservée à la Direction.
+  - when: Remise globale (sur le total).
+    then: "Comptée comme un prix sous la liste : même règle."
+faq:
+  - q: Peut-on modifier un devis validé ?
+    a: Non. <strong>Annuler</strong> puis <strong>Modifier</strong> crée une copie (numéro suivi de -1) que l’on corrige et valide à nouveau.
+  - q: Le client veut changer une quantité sur la commande.
+    a: Sur la commande validée, <strong>Mettre à jour les articles</strong>. Baisser un prix ou changer l’unité redemande la Direction.
+  - q: Pourquoi le commercial ne voit-il pas tous les clients ?
+    a: Quand l’option est activée, chaque commercial ne voit que ses clients. Elle est prête mais pas encore activée.

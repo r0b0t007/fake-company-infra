@@ -1,0 +1,76 @@
+slug: livraison
+number: "04"
+group: ventes
+title: Livraison au client
+short: Livraison
+summary: Le magasinier prépare la commande et fait le bon de livraison (BL). Il voit les articles et les quantités, jamais les prix.
+roles: [magasinier, gestionnaire]
+chart: |
+  flowchart TB
+    subgraph MAG["Magasinier"]
+      direction TB
+      M1["Commandes à livrer"] --> M2["Préparer les articles<br/>au dépôt"]
+      M2 --> M3["Créer → Bon de livraison"]
+      M3 --> M4{"Tout est<br/>disponible ?"}
+      M4 -- "oui" --> M5["Valider le BL"]
+      M4 -- "non" --> M6["Livrer ce qui est là :<br/>baisser les quantités"]
+      M6 --> M5
+      M5 --> M7(["Stock sorti du dépôt"])
+    end
+    subgraph GES["Gestionnaire"]
+      direction TB
+      G1["Facturer à partir du BL<br/>(flux Facture)"]
+      G2["Le reste de la commande<br/>attend un autre BL"]
+    end
+    M7 --> G1
+    M6 -.-> G2
+    style MAG fill:#f5ecdc,stroke:#b8893a
+    style GES fill:#e0f0ec,stroke:#3f8f7e
+documents:
+  - name: Bon de livraison (BL)
+    by: [magasinier, gestionnaire, direction]
+    effect: Sort le stock du dépôt. Une facture d’articles stockés se fait toujours à partir d’un BL validé.
+steps:
+  - id: "01"
+    role: magasinier
+    title: Les commandes à livrer
+    text: "<strong>Vente → Commande client</strong>, filtre <strong>À livrer</strong>. Le magasinier voit client, dates et quantités : aucun prix."
+    do:
+      - list: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1}}
+  - id: "02"
+    role: magasinier
+    title: Ouvrir la commande
+    text: La commande indique le dépôt et la date de livraison promise au client.
+    do:
+      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1}}
+  - id: "03"
+    role: magasinier
+    title: Créer → Bon de livraison
+    text: En haut à droite, <strong>Créer → Bon de livraison</strong>. Le BL reprend les articles et les quantités restant à livrer.
+    do:
+      - create: "Bon de livraison"
+  - id: "04"
+    role: magasinier
+    title: Vérifier les quantités préparées
+    text: "Si un article manque, baissez sa quantité : le reste restera à livrer sur la commande. Ne changez pas l’article ni l’unité."
+    warn: "Le magasinier ne voit ni le prix ni le total : c’est voulu. Les taxes et remises de la commande sont gardées."
+    do:
+      - scroll: items
+      - highlight: items
+  - id: "05"
+    role: magasinier
+    title: Enregistrer et Valider
+    text: Le BL validé sort le stock du dépôt. Il s’imprime pour le chauffeur (Imprimer → Bon de livraison).
+    do:
+      - save: true
+      - submit: true
+checks:
+  - when: Quantité supérieure à la commande.
+    then: Refusée (au-delà de la tolérance prévue).
+  - when: Stock insuffisant dans le dépôt.
+    then: Le BL ne se valide pas ; vérifiez le dépôt ou faites un transfert d’abord.
+faq:
+  - q: Peut-on livrer sans commande ?
+    a: "Un BL peut se créer seul, mais la règle Marone est de toujours partir d’une commande : le suivi « reste à livrer » et la facture en dépendent."
+  - q: Le client refuse une partie à la livraison.
+    a: Voir <a href="../retour-avoir/">Retour et avoir</a>.

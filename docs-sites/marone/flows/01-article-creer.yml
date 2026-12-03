@@ -1,0 +1,104 @@
+slug: article-creer
+number: "01"
+group: articles
+title: Créer un article
+short: Créer un article
+summary: Une fiche par produit vendu ou acheté. La Direction crée la fiche ; le Propriétaire fixe le prix de vente.
+roles: [direction, proprietaire]
+before:
+  - Cherchez d’abord l’article dans la liste (code fournisseur, nom) pour ne pas créer un doublon.
+  - Ayez sous la main le code, le nom tel qu’il est imprimé sur l’emballage, l’unité de vente et le nombre de pièces par carton.
+chart: |
+  flowchart TB
+    subgraph DIR["Direction"]
+      direction TB
+      D1["Chercher l’article<br/>dans la liste"] --> D2{"Il existe déjà ?"}
+      D2 -- "non" --> D3["Nouvel article :<br/>code, nom, groupe, unité"]
+      D3 --> D4["Unités : carton = n pièces<br/>code-barres"]
+      D4 --> D5["Enregistrer"]
+      D2 -- "oui" --> D6["Compléter la fiche<br/>existante"]
+    end
+    subgraph PRO["Propriétaire"]
+      direction TB
+      P1["Prix de vente<br/>dans « Vente standard »"] --> P2["Prix d’achat et fournisseur<br/>(commande fournisseur)"]
+    end
+    subgraph USE["Tout le monde"]
+      direction TB
+      U1(["L’article est prêt :<br/>devis, commandes, stock"])
+    end
+    D5 --> P1 --> U1
+    D6 --> U1
+    style DIR fill:#fdeadf,stroke:#f79667
+    style PRO fill:#fde3e6,stroke:#f15d69
+    style USE fill:#ffffff,stroke:#e2cfc6
+documents:
+  - name: Article
+    by: [direction, proprietaire]
+    effect: La fiche produit. Sans elle, rien ne se vend ni ne s’achète.
+  - name: Prix de l’article
+    by: [proprietaire]
+    effect: Le prix dans la liste « Vente standard ». C’est le prix de référence des devis ; vendre en dessous demande la Direction.
+steps:
+  - id: "01"
+    role: direction
+    title: Ouvrir la liste des articles
+    text: Dans la barre de recherche en haut, tapez <em>Article</em> puis choisissez <strong>Liste des articles</strong>. Cherchez par code ou par nom avant de créer.
+    do:
+      - list: {doctype: Item, filters: {item_code: ["like", "DEMO-%"]}}
+  - id: "02"
+    role: direction
+    title: Nouveau, puis code et nom
+    text: Cliquez sur <strong>+ Ajouter Article</strong>. Le <strong>code</strong> est celui du fournisseur ou votre propre code ; il ne change plus ensuite. Le <strong>nom</strong> est celui imprimé sur l’emballage, avec le format (« Colorant Exemple Vert 50 g »).
+    do:
+      - goto: /app/item/new
+      - field: {name: item_code, value: "DEMO-COL-VERT-{run}"}
+      - field: {name: item_name, value: "Colorant Exemple Vert 50 g"}
+  - id: "03"
+    role: direction
+    title: Groupe d’article et unité de base
+    text: Le <strong>groupe</strong> range l’article (Colorants, Spray, Emballages…) ; il est obligatoire. L’<strong>unité de base</strong> est la plus petite unité vendue, souvent « Unité ». Laissez <strong>Maintenir le stock</strong> coché pour un produit stocké.
+    do:
+      - link: {name: item_group, value: "Colorants Hydrosolubles"}
+      - link: {name: stock_uom, value: "Unité"}
+      - highlight: is_stock_item
+  - id: "04"
+    role: direction
+    title: Enregistrer
+    text: <strong>Ctrl + S</strong> ou le bouton <strong>Enregistrer</strong>. La fiche est créée ; vous pouvez la compléter ensuite (description, image, code-barres, unités de conditionnement).
+    tip: Un article déjà utilisé dans un document ne se supprime pas. Pour le retirer de la vente, décochez <strong>Activé</strong>.
+    do:
+      - save: true
+  - id: "05"
+    role: direction
+    title: "Carton, boîte : les unités de conditionnement"
+    text: "Dans <strong>Unités de mesure</strong>, ajoutez une ligne par conditionnement avec son <strong>facteur</strong> : Carton = 24 si un carton contient 24 unités. Les commandes et les BL pourront alors se faire au carton, le stock reste compté à l’unité."
+    do:
+      - scroll: uoms
+      - row: {table: uoms, add: true, field: uom, value: "Carton", link: true}
+      - row: {table: uoms, index: last, field: conversion_factor, value: "24"}
+      - save: true
+  - id: "06"
+    role: proprietaire
+    title: Le Propriétaire fixe le prix de vente
+    text: "Dans <strong>Prix de l’article</strong>, <strong>+ Ajouter</strong> : l’article, la liste <strong>Vente standard</strong> et le prix HT. Ce prix sert de référence : un devis en dessous doit être validé par la Direction."
+    warn: "La Direction et les commerciaux ne voient pas les prix d’achat ni le coût de revient : seul le Propriétaire fixe les prix."
+    do:
+      - goto: /app/item-price/new
+      - link: {name: item_code, value: "DEMO-COL-VERT-{run}"}
+      - link: {name: price_list, value: "Vente standard"}
+      - field: {name: price_list_rate, value: "48"}
+      - save: true
+checks:
+  - when: Code déjà utilisé.
+    then: L’enregistrement est refusé ; cherchez l’article existant.
+  - when: Groupe ou unité manquant.
+    then: Les champs obligatoires sont soulignés en rouge ; la fiche ne s’enregistre pas.
+  - when: Article sans prix de vente.
+    then: Il peut être mis dans un devis, mais la Direction doit valider (pas de prix de référence).
+faq:
+  - q: Qui peut créer un article ?
+    a: La Direction et le Propriétaire. Les autres rôles voient les articles sans pouvoir les créer.
+  - q: Comment créer beaucoup d’articles d’un coup ?
+    a: "Avec un fichier Excel : voir <a href=\"../articles-importer/\">Importer plusieurs articles</a>."
+  - q: Je me suis trompé dans le code.
+    a: Le code d’un article ne se modifie pas. Si l’article n’a encore servi nulle part, la Direction peut le renommer (menu <strong>…</strong> → Renommer) ; sinon, désactivez-le et créez le bon.

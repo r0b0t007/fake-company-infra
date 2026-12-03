@@ -1,0 +1,26 @@
+# Documentation site of the tenant (CHW-113), added by scripts/stack-config.sh when
+# stack.<role>.docs_domain is set. Static files only: scripts/docs-publish.sh builds the site and
+# copies it to /opt/erp/<tenant>/docs; nginx serves them behind the stack's Traefik, which also
+# gets the Let's Encrypt certificate for the docs domain. No search engine indexing.
+services:
+  docs:
+    image: nginx:1.29-alpine
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    volumes:
+      - ${DOCS_ROOT:?DOCS_ROOT not set}:/usr/share/nginx/html:ro
+    labels:
+      - traefik.enable=true
+      - traefik.http.services.docs.loadbalancer.server.port=80
+      - traefik.http.routers.docs.entrypoints=websecure
+      - traefik.http.routers.docs.tls.certresolver=main-resolver
+      - traefik.http.routers.docs.rule=${DOCS_RULE:?DOCS_RULE not set}
+      - traefik.http.routers.docs.middlewares=docs-headers
+      - traefik.http.middlewares.docs-headers.headers.customresponseheaders.X-Robots-Tag=noindex, nofollow
+      - traefik.http.middlewares.docs-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.docs-headers.headers.contentTypeNosniff=true
+      - traefik.http.middlewares.docs-headers.headers.referrerPolicy=same-origin

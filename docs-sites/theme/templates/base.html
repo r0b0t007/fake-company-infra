@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}{{ site.brand.docs_title }}{% endblock %} · {{ site.brand.product }}</title>
+<link rel="icon" href="{{ root }}assets/{{ site.brand.favicon }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="{{ root }}static/site.css">
+<style>
+:root {
+{% for name, value in site.brand.colors.light.items() %}  --{{ name }}: {{ value }};
+{% endfor %}}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+{% for name, value in site.brand.colors.dark.items() %}    --{{ name }}: {{ value }};
+{% endfor %}    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+{% for name, value in site.brand.colors.dark.items() %}  --{{ name }}: {{ value }};
+{% endfor %}  color-scheme: dark;
+}
+</style>
+</head>
+<body data-root="{{ root }}">
+<a class="skip" href="#contenu">Aller au contenu</a>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="{{ root }}" aria-label="{{ site.brand.product }} : accueil du guide">
+      <img class="logo logo-light" src="{{ root }}assets/{{ site.brand.logo_light }}" alt="{{ site.brand.company }}">
+      <img class="logo logo-dark" src="{{ root }}assets/{{ site.brand.logo_dark }}" alt="{{ site.brand.company }}">
+      <span class="brand-product">{{ site.brand.docs_title }}</span>
+    </a>
+    <div class="search" role="search">
+      <label class="visually-hidden" for="q">Rechercher dans le guide</label>
+      <input id="q" type="search" placeholder="Rechercher : facture, article, chèque…" autocomplete="off">
+      <ol id="results" class="results" hidden></ol>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Changer de thème" title="Thème clair ou sombre">◐</button>
+    <button class="menu-toggle" type="button" aria-controls="nav" aria-expanded="false">Menu</button>
+  </div>
+</header>
+<div class="layout">
+  <nav id="nav" class="nav" aria-label="Sommaire">
+    <a class="nav-link{% if page == 'home' %} is-current{% endif %}" href="{{ root }}">Accueil</a>
+    <a class="nav-link{% if page == 'roles' %} is-current{% endif %}" href="{{ root }}roles/">{{ site.roles_page.title }}</a>
+    {% for group in site.nav_groups %}
+    <p class="nav-group">{{ group.title }}</p>
+    {% for f in flows if f.group == group.id %}
+    <a class="nav-link{% if page == f.slug %} is-current{% endif %}" href="{{ root }}flux/{{ f.slug }}/">{{ f.title }}</a>
+    {% endfor %}
+    {% endfor %}
+  </nav>
+  <main id="contenu" class="main">
+    {% block main %}{% endblock %}
+    <footer class="foot">
+      <img src="{{ root }}assets/{{ site.brand.mark }}" alt="" width="28" height="28">
+      <div>
+        <p><strong>{{ site.brand.company }}</strong> · {{ site.brand.signature }}</p>
+        <p class="muted">{{ site.brand.contact_line }}</p>
+        <p class="muted">Application : <a href="{{ site.brand.app_url }}">{{ site.brand.app_url | replace('https://', '') }}</a> · Guide mis à jour le {{ site.updated }}</p>
+      </div>
+    </footer>
+  </main>
+</div>
+<dialog id="zoom" class="zoom"><form method="dialog"><button class="zoom-close" aria-label="Fermer">×</button></form><img alt=""></dialog>
+<script src="{{ root }}static/site.js" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

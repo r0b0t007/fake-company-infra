@@ -1,0 +1,64 @@
+slug: stock
+number: "10"
+group: achats
+title: Transferts et inventaire
+short: Stock
+summary: Le magasinier déplace la marchandise entre Wilaya et Tutta et compte le stock. Un écart d’inventaire ne compte qu’après validation par la Direction.
+roles: [magasinier, direction]
+chart: |
+  flowchart TB
+    subgraph MAG["Magasinier"]
+      direction TB
+      T1["Transfert :<br/>dépôt de départ → d’arrivée"] --> T2["Valider"]
+      I1["Inventaire : saisir<br/>les quantités comptées"] --> I2["Enregistrer<br/>(pas de Valider)"]
+    end
+    subgraph DIR["Direction"]
+      direction TB
+      D1{"Écart justifié ?"}
+      D1 -- "oui" --> D2["Valider l’inventaire"]
+      D1 -- "non" --> D3["Faire recompter"]
+      D2 --> D4(["Stock corrigé"])
+    end
+    I2 --> D1
+    D3 -.-> I1
+    T2 --> S(["Stock déplacé"])
+    style MAG fill:#f5ecdc,stroke:#b8893a
+    style DIR fill:#fdeadf,stroke:#f79667
+documents:
+  - name: Écriture de stock (transfert)
+    by: [magasinier, direction, proprietaire]
+    effect: Déplace des quantités d’un dépôt à l’autre ; la valeur totale ne change pas.
+  - name: Inventaire (réconciliation de stock)
+    by: [magasinier, direction]
+    effect: Remplace la quantité théorique par la quantité comptée. Le magasinier saisit, la Direction valide.
+steps:
+  - id: "01"
+    role: magasinier
+    title: "Transfert : de Wilaya vers Tutta"
+    text: <strong>Stock → Écriture de stock → + Ajouter</strong>, type <strong>Transfert de matériel</strong>. Dépôt de départ, dépôt d’arrivée, articles et quantités. Aucune valeur affichée.
+    do:
+      - open: {doctype: Stock Entry, filters: {stock_entry_type: "Material Transfer"}}
+  - id: "02"
+    role: magasinier
+    title: "Comptage : saisir et Enregistrer"
+    text: <strong>Stock → Inventaire → + Ajouter</strong>. Une ligne par article compté avec le dépôt et la quantité comptée. Le magasinier peut seulement enregistrer.
+    do:
+      - open: {doctype: Stock Reconciliation, filters: {docstatus: 0}}
+  - id: "03"
+    role: direction
+    title: Contrôler et Valider l’inventaire
+    text: La Direction compare la quantité comptée et la quantité théorique, fait recompter si l’écart est inexpliqué, puis valide. Elle voit les quantités, pas la valeur de l’écart.
+    do:
+      - open: {doctype: Stock Reconciliation, filters: {docstatus: 0}}
+      - highlight: items
+  - id: "04"
+    role: direction
+    title: Le stock disponible
+    text: "<strong>Stock → Rapports → Qté de stock projetée</strong> : les quantités par dépôt, disponibles, commandées et réservées. Sans valeur pour les rôles qui ne voient pas les coûts."
+    do:
+      - report: {name: "Stock Projected Qty", filters: {item_code: "DEMO-COL-ROUGE"}}
+checks:
+  - when: Inventaire saisi par le magasinier.
+    then: Il ne peut pas le valider ; la Direction valide.
+  - when: Article jamais mouvementé (stock d’ouverture).
+    then: Réservé au Propriétaire, qui connaît le coût.

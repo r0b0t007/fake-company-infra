@@ -53,6 +53,15 @@ if [[ -e /run/erp-backup.lock ]]; then
 	fi
 fi
 
+# The docs service (stack.<role>.docs_domain) serves this folder; compose does not create a missing
+# bind source. scripts/docs-publish.sh fills it; until then a placeholder page answers.
+if grep -q '^  docs:' "$dir/compose.yaml"; then
+	install -d -m 0755 "$dir/docs"
+	[[ -e "$dir/docs/index.html" ]] ||
+		printf '<!doctype html><meta charset="utf-8"><title>Guide</title><p>Guide en préparation.</p>\n' \
+			> "$dir/docs/index.html"
+fi
+
 # The db container reads the root password from this file (compose.mariadb-secrets.yaml).
 # The folder is 0700, so only the admin user and root can reach the file on the host.
 install -d -m 0700 "$dir/secrets"

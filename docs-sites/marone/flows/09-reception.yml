@@ -1,0 +1,58 @@
+slug: reception
+number: "09"
+group: achats
+title: Réception de marchandise
+short: Réception
+summary: Le magasinier réceptionne l’arrivage à partir de la commande fournisseur. Il compte, accepte ou refuse, sans voir aucun prix.
+roles: [magasinier, proprietaire]
+chart: |
+  flowchart TB
+    subgraph MAG["Magasinier"]
+      direction TB
+      M1["Arrivage au dépôt"] --> M2["Ouvrir la commande<br/>fournisseur"]
+      M2 --> M3["Créer → Reçu d’achat"]
+      M3 --> M4["Compter : quantités<br/>acceptées / refusées"]
+      M4 --> M5{"Même unité que<br/>la commande ?"}
+      M5 -- "oui" --> M6["Valider la réception"]
+      M5 -- "non" --> M7["Refusé : demander au<br/>Propriétaire de corriger<br/>la commande"]
+      M6 --> M8(["Stock entré<br/>au dépôt"])
+    end
+    subgraph PRO["Propriétaire"]
+      direction TB
+      P1["Facture fournisseur<br/>et répartition des frais"]
+    end
+    M8 --> P1
+    M7 -.-> P1
+    style MAG fill:#f5ecdc,stroke:#b8893a
+    style PRO fill:#fde3e6,stroke:#f15d69
+documents:
+  - name: Reçu d’achat (réception)
+    by: [magasinier, proprietaire, direction]
+    effect: Entre la marchandise en stock. Sa valeur vient de la commande ; le magasinier ne la voit pas.
+steps:
+  - id: "01"
+    role: magasinier
+    title: Ouvrir la réception préparée
+    text: "Le Propriétaire prépare la réception depuis la commande, ou le magasinier la crée : <strong>Créer → Reçu d’achat</strong>. Le magasinier voit articles et quantités, aucun prix."
+    do:
+      - open: {doctype: Purchase Receipt, filters: {supplier: "Fournisseur Exemple Europe"}}
+  - id: "02"
+    role: magasinier
+    title: Quantités acceptées et refusées
+    text: "Pour chaque ligne : la quantité <strong>acceptée</strong> et, s’il y a des casses ou des manquants, la quantité <strong>refusée</strong>. Le dépôt de destination est déjà rempli."
+    do:
+      - scroll: items
+      - highlight: items
+  - id: "03"
+    role: magasinier
+    title: Valider
+    text: La marchandise acceptée entre en stock. Le Propriétaire est prévenu pour la facture du fournisseur et les frais.
+    warn: "Une ligne doit toujours venir d’une commande fournisseur, dans la même unité. Sinon la validation est refusée : le Propriétaire corrige la commande."
+    shot: true
+checks:
+  - when: Ligne sans commande fournisseur.
+    then: Refusée pour le magasinier et la Direction.
+  - when: Unité ou facteur différent de la commande.
+    then: Refusé ; le Propriétaire corrige la commande.
+  - when: Remise ou frais ajoutés sur la réception.
+    then: "Refusés pour le magasinier et la Direction : seuls ceux de la commande sont repris."

@@ -1,0 +1,286 @@
+# User guide of Marone Professional (CHW-113). Brand values from the Marone brand kit
+# (01-Brand-kit: brand book and tokens.json). The product is called by its own name, never by the
+# name of the software it is built on.
+updated: 3 décembre 2026
+
+brand:
+  company: Marone Professional
+  product: Marone Gestion
+  docs_title: Guide Marone Gestion
+  signature: BE CREATIVE
+  contact_line: maroneprofessional.com · @marone.professional
+  app_url: https://erp.maroneprofessional.com
+  logo_light: brand/marone-logo-color.svg
+  logo_dark: brand/marone-logo-on-dark.svg
+  mark: brand/marone-mark-color.svg
+  favicon: brand/favicon.png
+  colors:
+    # Crème theme (light) and Cacao theme (dark), from tokens.json.
+    light:
+      surface: "#fdf8f4"
+      surface-raised: "#ffffff"
+      panel: "#fceae7"
+      ink: "#222222"
+      ink-muted: "#6b5a58"
+      line: "#efe2db"
+      line-strong: "#e2cfc6"
+      accent: "#f15d69"
+      action: "#be3343"
+      on-action: "#ffffff"
+      label: "#be3343"
+      focus: "#be3343"
+      ok: "#2f7d5b"
+    dark:
+      surface: "#2a1b1c"
+      surface-raised: "#3a2729"
+      panel: "#3a2729"
+      ink: "#fdf8f4"
+      ink-muted: "#cdbdb8"
+      line: "#4e3a3b"
+      line-strong: "#5e4849"
+      accent: "#f15d69"
+      action: "#f47c86"
+      on-action: "#2a1b1c"
+      label: "#f79667"
+      focus: "#f79667"
+      ok: "#7fd1a8"
+
+# Demo accounts used to record the guide (docs.localhost and the test site): one per role.
+demo_users:
+  proprietaire: demo.proprietaire@example.com
+  direction: demo.direction@example.com
+  gestionnaire: demo.gestionnaire@example.com
+  commercial: demo.commercial@example.com
+  magasinier: demo.magasinier@example.com
+  comptable: demo.comptable@example.com
+
+roles:
+  proprietaire:
+    label: Propriétaire
+    color: "#f15d69"
+    does: Achats et importations, coûts de revient, prix de vente, paiements fournisseurs. Voit tous les montants.
+  direction:
+    label: Direction
+    color: "#f79667"
+    does: Le gérant. Valide ce qui sort des règles (limite de crédit, vente sous le prix de la liste), annule et corrige. Ne voit pas les coûts d’achat.
+  gestionnaire:
+    label: Gestionnaire
+    color: "#3f8f7e"
+    does: Factures, encaissements, avoirs. Suit les clients et les échéances.
+  commercial:
+    label: Commercial
+    color: "#4a6fd1"
+    does: Devis et commandes de ses clients. Voit les prix de vente, jamais les coûts ni les marges.
+  magasinier:
+    label: Magasinier
+    color: "#b8893a"
+    does: Bons de livraison, réceptions, transferts et inventaires. Voit les quantités, aucun prix.
+  comptable:
+    label: Comptable
+    color: "#7a5cc0"
+    does: Cabinet extérieur. Consulte toutes les pièces et passe les écritures de clôture.
+
+nav_groups:
+  - id: articles
+    title: Articles
+  - id: ventes
+    title: Ventes
+  - id: achats
+    title: Achats et stock
+  - id: pilotage
+    title: Pilotage
+
+home:
+  label: Guide de l’utilisateur
+  title: Marone Gestion, flux par flux
+  intro: >-
+    Ce guide montre, pour chaque flux de travail, <strong>qui intervient</strong>, <strong>dans quel ordre</strong>
+    et <strong>quels écrans</strong> utiliser. Chaque flux a son organigramme, une vidéo et un pas à pas
+    illustré. Les captures et les vidéos ont été faites avec le compte du rôle concerné : ce que vous voyez
+    est exactement ce que ce rôle voit. Les clients, articles et fournisseurs « Exemple » sont fictifs.
+  login:
+    - Ouvrez <a href="https://erp.maroneprofessional.com">erp.maroneprofessional.com</a> dans Chrome, Edge ou Firefox, sur ordinateur ou tablette.
+    - "Saisissez votre adresse e-mail et votre mot de passe personnels. Chaque personne a son propre compte : ne partagez pas le vôtre."
+    - "Mot de passe oublié : cliquez sur « Mot de passe oublié ? » sous le bouton de connexion, un lien arrive par e-mail."
+    - "L’écran d’accueil montre seulement les modules de votre rôle. Un module qui manque n’est pas une panne : il n’est pas dans votre rôle."
+    - "Pour vous entraîner sans risque, utilisez le site de test <a href=\"https://erp-test.maroneprofessional.com\">erp-test.maroneprofessional.com</a> : ce que vous y faites ne touche pas les vrais chiffres."
+  org_intro: >-
+    Six rôles. Une même personne peut en avoir plusieurs, par exemple Propriétaire et Direction. Les flèches
+    pleines montrent qui encadre qui ; les pointillés, ce qui part chez le comptable.
+  org_chart: |
+    flowchart TB
+      P["<b>Propriétaire</b><br/>achats · importation<br/>coûts · prix de vente"]
+      D["<b>Direction</b><br/>valide · annule · corrige"]
+      G["<b>Gestionnaire</b><br/>factures · encaissements<br/>avoirs"]
+      C["<b>Commercial</b><br/>devis · commandes"]
+      M["<b>Magasinier</b><br/>livraisons · réceptions<br/>stock"]
+      K["<b>Comptable</b><br/>cabinet extérieur"]
+      P --> D
+      D --> G
+      D --> C
+      D --> M
+      G -. "factures et pièces, chaque mois" .-> K
+      P -. "factures fournisseurs, frais d’importation" .-> K
+      classDef p fill:#fde3e6,stroke:#f15d69,color:#222222
+      classDef d fill:#fdeadf,stroke:#f79667,color:#222222
+      classDef g fill:#e0f0ec,stroke:#3f8f7e,color:#222222
+      classDef c fill:#e3e9f8,stroke:#4a6fd1,color:#222222
+      classDef m fill:#f5ecdc,stroke:#b8893a,color:#222222
+      classDef k fill:#ece6f6,stroke:#7a5cc0,color:#222222
+      class P p
+      class D d
+      class G g
+      class C c
+      class M m
+      class K k
+  flows_intro: >-
+    Les flux s’enchaînent : un article créé une fois sert aux achats comme aux ventes ; chaque document se crée
+    à partir du précédent, sans rien retaper.
+  chain_chart: |
+    flowchart TB
+      subgraph ACH["Achats · Propriétaire et magasinier"]
+        direction LR
+        A["Article"] --> PO["Commande<br/>fournisseur"] --> DI["Dossier<br/>d’importation"] --> PR["Réception"] --> PI["Facture<br/>fournisseur"]
+      end
+      S[("Stock")]
+      subgraph VEN["Ventes · commercial, magasinier, gestionnaire"]
+        direction LR
+        Q["Devis"] --> SO["Commande<br/>client"] --> DN["Bon de<br/>livraison"] --> SI["Facture"] --> PE["Encaissement"]
+      end
+      K["Comptabilité"]
+      PR --> S --> Q
+      DN -. "retour et avoir" .-> S
+      PI --> K
+      PE --> K
+      style ACH fill:#fdf8f4,stroke:#e2cfc6
+      style VEN fill:#fdf8f4,stroke:#e2cfc6
+      classDef doc fill:#ffffff,stroke:#e2cfc6,color:#222222
+      classDef key fill:#fde3e6,stroke:#f15d69,color:#222222
+      class A,PO,DI,PR,Q,SO,DN,SI,PE,PI doc
+      class S,K key
+  glossary:
+    - word: Enregistrer
+      means: Garde un brouillon. On peut encore tout modifier. Raccourci Ctrl + S.
+    - word: Valider
+      means: Confirme le document. Il ne change plus ; pour le corriger, on l’annule puis on le modifie (une copie numérotée -1).
+    - word: Créer →
+      means: Le bouton en haut à droite d’un document validé. Il prépare le document suivant (BL, facture, paiement) déjà rempli.
+    - word: Brouillon
+      means: Document enregistré mais pas validé. Une facture en brouillon porte un numéro BROUILLON-, remplacé par le numéro légal à la validation.
+    - word: Liste de prix
+      means: Les prix de vente par article (« Vente standard »). Vendre en dessous demande l’accord de la Direction.
+    - word: Dépôt
+      means: Un lieu de stock (Wilaya, Tutta). Chaque mouvement dit de quel dépôt il sort ou dans quel dépôt il entre.
+
+roles_page:
+  title: Rôles et droits
+  intro: >-
+    Ce que chaque rôle voit et peut faire dans Marone Gestion. Les montants qu’un rôle ne doit pas voir ne sont pas
+    seulement cachés à l’écran : ils ne sont pas envoyés à son navigateur.
+  visibility:
+    - what: Quantités et stock disponible
+      proprietaire: Oui
+      direction: Oui
+      gestionnaire: Oui
+      commercial: Oui
+      magasinier: Oui
+      comptable: Oui
+    - what: Prix de vente (devis, commandes, factures)
+      proprietaire: Oui
+      direction: Oui
+      gestionnaire: Oui
+      commercial: Oui
+      magasinier: Non
+      comptable: Oui
+    - what: Prix d’achat, frais d’importation, coût de revient
+      proprietaire: Oui
+      direction: Non
+      gestionnaire: Non
+      commercial: Non
+      magasinier: Non
+      comptable: Oui
+    - what: Marges et valeur du stock
+      proprietaire: Oui
+      direction: Non
+      gestionnaire: Non
+      commercial: Non
+      magasinier: Non
+      comptable: Oui
+    - what: Commandes, factures et paiements fournisseurs
+      proprietaire: Oui
+      direction: Non
+      gestionnaire: Non
+      commercial: Non
+      magasinier: Non
+      comptable: Oui
+  actions:
+    - what: Créer un article
+      proprietaire: Oui
+      direction: Oui
+      gestionnaire: Non
+      commercial: Non
+      magasinier: Non
+      comptable: Non
+    - what: Importer des articles (fichier Excel)
+      proprietaire: Oui
+      direction: Oui
+    - what: Fixer les prix de vente
+      proprietaire: Oui
+    - what: Devis et commande client
+      proprietaire: Lecture
+      direction: Oui
+      gestionnaire: Oui
+      commercial: Oui
+    - what: Bon de livraison
+      proprietaire: Lecture
+      direction: Oui
+      gestionnaire: Oui
+      magasinier: Oui
+      comptable: Lecture
+    - what: Facture et avoir client
+      proprietaire: Lecture
+      direction: Oui
+      gestionnaire: Oui
+      comptable: Lecture
+    - what: Encaissement
+      proprietaire: Oui
+      direction: Oui
+      gestionnaire: Oui
+      comptable: Lecture
+    - what: Commande et facture fournisseur
+      proprietaire: Oui
+      comptable: Lecture
+    - what: Dossier d’importation et frais
+      proprietaire: Oui
+      comptable: Lecture
+    - what: Réception de marchandise
+      proprietaire: Oui
+      direction: Oui
+      magasinier: Oui
+      comptable: Lecture
+    - what: Transfert entre dépôts
+      proprietaire: Oui
+      direction: Oui
+      magasinier: Oui
+      comptable: Lecture
+    - what: Inventaire (compter, puis valider)
+      proprietaire: Lecture
+      direction: Valider
+      magasinier: Compter
+      comptable: Lecture
+    - what: Écritures comptables
+      proprietaire: Lecture
+      comptable: Oui
+  approvals:
+    - when: Vente sous le prix de la liste.
+      then: Un devis ou une commande dont une ligne est en dessous du prix de la liste de référence ne peut être validé que par la Direction. Le commercial enregistre, la Direction valide.
+    - when: Article sans prix de référence.
+      then: "Même règle : la Direction valide."
+    - when: Limite de crédit dépassée.
+      then: Une commande qui fait dépasser au client sa limite de crédit est refusée au commercial (« Limite de crédit dépassée ») ; la Direction peut la valider.
+    - when: Prix différent de la commande.
+      then: Une facture fournisseur reprend le prix de la commande ; seul le Propriétaire peut le changer. Côté ventes, seule la Direction peut facturer à un autre prix que la commande ou le BL.
+    - when: Réception sans commande.
+      then: "Le magasinier et la Direction ne peuvent réceptionner que des marchandises commandées : la ligne doit venir d’une commande fournisseur."
+    - when: Stock d’ouverture.
+      then: Saisir un stock pour un article qui n’a jamais eu de mouvement est réservé au Propriétaire, qui connaît le coût.

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "macros.html" import role_chip %}
+{% block title %}{{ site.roles_page.title }}{% endblock %}
+{% block main %}
+<section class="hero">
+  <p class="kicker">Rôles</p>
+  <h1>{{ site.roles_page.title }}</h1>
+  <span class="rule" aria-hidden="true"></span>
+  <p class="lead">{{ site.roles_page.intro | safe }}</p>
+</section>
+
+<section class="block">
+  <h2>Qui voit quels montants</h2>
+  <div class="table-wrap">
+  <table class="matrix">
+    <thead><tr><th>Information</th>{% for key in roles %}<th>{{ role_chip(roles, key, root) }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in site.roles_page.visibility %}
+      <tr><th scope="row">{{ row.what }}</th>{% for key in roles %}{% set v = row.get(key, '') %}<td class="v-{{ 'yes' if v == 'Oui' else ('no' if v == 'Non' else 'part') }}">{{ v }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="block">
+  <h2>Qui fait quoi</h2>
+  <div class="table-wrap">
+  <table class="matrix">
+    <thead><tr><th>Action</th>{% for key in roles %}<th>{{ role_chip(roles, key, root) }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in site.roles_page.actions %}
+      <tr><th scope="row">{{ row.what }}</th>{% for key in roles %}{% set v = row.get(key, '') %}<td class="v-{{ 'yes' if v == 'Oui' else ('no' if v in ('Non', '') else 'part') }}">{{ v or '—' }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="block">
+  <h2>Les validations</h2>
+  <ul class="checks">{% for c in site.roles_page.approvals %}<li><strong>{{ c.when }}</strong> {{ c.then | safe }}</li>{% endfor %}</ul>
+</section>
+{% endblock %}

@@ -1,0 +1,72 @@
+slug: encaissement
+number: "06"
+group: ventes
+title: Encaissement
+short: Encaissement
+summary: "Espèces, chèque ou virement : le paiement se saisit depuis la facture. Le chèque reçu va sur « Chèques à encaisser » jusqu’à son dépôt à la banque."
+roles: [gestionnaire, direction, proprietaire]
+chart: |
+  flowchart TB
+    subgraph GES["Gestionnaire"]
+      direction TB
+      G1["Facture validée"] --> G2["Créer → Paiement"]
+      G2 --> G3{"Moyen de paiement"}
+      G3 -- "Espèces" --> G4["Compte Espèces"]
+      G3 -- "Chèque client" --> G5["Compte Chèques à encaisser<br/>+ n° et date du chèque"]
+      G3 -- "Virement" --> G6["Compte bancaire<br/>+ référence"]
+      G4 --> G7["Valider"]
+      G5 --> G7
+      G6 --> G7
+      G7 --> G8(["Facture payée<br/>ou partiellement payée"])
+    end
+    subgraph BANK["Direction / Propriétaire"]
+      direction TB
+      B1["Déposer les chèques<br/>à la banque"] --> B2["Virement interne :<br/>Chèques à encaisser → Banque"]
+    end
+    G5 -.-> B1
+    style GES fill:#e0f0ec,stroke:#3f8f7e
+    style BANK fill:#fdeadf,stroke:#f79667
+documents:
+  - name: Paiement (Écriture de paiement)
+    by: [gestionnaire, direction, proprietaire]
+    effect: Solde tout ou partie de la facture et met l’argent sur le compte du moyen choisi.
+steps:
+  - id: "01"
+    role: gestionnaire
+    title: "Depuis la facture : Créer → Paiement"
+    text: Ouvrez la facture validée, puis <strong>Créer → Paiement</strong>. Le montant restant dû est déjà rempli.
+    do:
+      - open: {doctype: Sales Invoice, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, outstanding_amount: [">", 0]}}
+      - create: "Paiement"
+  - id: "02"
+    role: gestionnaire
+    title: Le moyen de paiement et la référence
+    text: <strong>Espèces</strong>, <strong>Chèque client</strong> ou <strong>Virement</strong>. Pour un chèque ou un virement, le <strong>numéro</strong> et la <strong>date</strong> sont obligatoires. Un paiement partiel ? Changez le montant.
+    do:
+      - link: {name: mode_of_payment, value: "Chèque client"}
+      - field: {name: reference_no, value: "CHQ-0001234"}
+      - field: {name: reference_date, value: "{date}"}
+  - id: "03"
+    role: gestionnaire
+    title: La facture réglée par ce paiement
+    text: En bas, le tableau <strong>Références</strong> montre la facture et le montant alloué.
+    do:
+      - scroll: references
+      - highlight: references
+  - id: "04"
+    role: gestionnaire
+    title: Enregistrer et Valider
+    text: La facture passe à <strong>Payée</strong> (ou <strong>Partiellement payée</strong>).
+    do:
+      - save: true
+      - submit: true
+checks:
+  - when: Chèque ou virement sans numéro ni date.
+    then: "Refusé : le numéro et la date sont obligatoires."
+  - when: Montant supérieur au restant dû.
+    then: Le surplus reste en avance du client, à imputer sur sa prochaine facture.
+faq:
+  - q: Pourquoi « Chèque client » et pas « Chèque » ?
+    a: "« Chèque client » est pour les chèques reçus : ils vont sur le compte Chèques à encaisser jusqu’au dépôt. « Chèque » sert aux chèques que Marone émet."
+  - q: Un chèque revient impayé.
+    a: "Prévenez le comptable : il passe l’écriture qui rouvre la facture et les frais bancaires."

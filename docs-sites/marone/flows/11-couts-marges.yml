@@ -1,0 +1,41 @@
+slug: couts-marges
+number: "11"
+group: pilotage
+title: Coûts et marges
+short: Coûts et marges
+summary: Seuls le Propriétaire et le comptable voient les prix d’achat, le coût de revient et les marges. La même pièce, vue par deux rôles.
+roles: [proprietaire, comptable]
+chart: |
+  flowchart TB
+    subgraph SRC["D’où vient le coût"]
+      direction TB
+      A1["Prix d’achat<br/>(commande fournisseur)"] --> A2["+ frais d’importation<br/>(dossier)"]
+      A2 --> A3["Coût de revient<br/>à la réception"]
+      A3 --> A4["Coût moyen du stock"]
+    end
+    subgraph PRO["Propriétaire"]
+      direction TB
+      P1["Bénéfice brut :<br/>par facture, client, période"]
+      P2["Prix de vente :<br/>liste « Vente standard »"]
+    end
+    A4 --> P1
+    A3 --> P2
+    style SRC fill:#ffffff,stroke:#e2cfc6
+    style PRO fill:#fde3e6,stroke:#f15d69
+steps:
+  - id: "01"
+    role: proprietaire
+    title: La réception vue par le Propriétaire
+    text: Prix d’achat en devise, montants et total en dirhams. Le magasinier, sur la même réception, ne voit que les quantités.
+    do:
+      - open: {doctype: Purchase Receipt, filters: {supplier: "Fournisseur Exemple Europe"}}
+      - scroll: items
+  - id: "02"
+    role: proprietaire
+    title: La marge par facture
+    text: <strong>Vente → Rapports → Bénéfice brut</strong>, filtré sur une facture, un client ou une période. Coût, prix de vente et marge par article.
+    do:
+      - report: {name: "Gross Profit", filters: {customer: "Pâtisserie Exemple Tétouan"}}
+faq:
+  - q: Pourquoi la Direction ne voit-elle pas les marges ?
+    a: "C’est la règle choisie par Marone : seuls le Propriétaire et le comptable voient coûts et marges. Les montants ne sont pas envoyés au navigateur des autres rôles."
