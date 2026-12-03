@@ -82,8 +82,8 @@ steps:
     title: Date de livraison et dépôt, puis Valider
     text: Indiquez la <strong>date de livraison</strong> prévue et le <strong>dépôt</strong> qui livre, enregistrez et validez. La commande apparaît chez le magasinier.
     do:
-      - field: {name: delivery_date, value: "{date+3}"}
-      - link: {name: set_warehouse, value: "Wilaya"}
+      - date: {name: delivery_date, value: "{date+3}"}
+      - link: {name: set_warehouse, value: "Wilaya", pick: "Wilaya - MP"}
       - save: true
       - submit: true
   - id: "07"
@@ -91,14 +91,14 @@ steps:
     title: Limite de crédit dépassée
     text: Si la commande fait dépasser au client sa limite de crédit, la validation est refusée au commercial avec le message « Limite de crédit dépassée ». La commande reste enregistrée.
     do:
-      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 0}}
+      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 0, grand_total: [">", 10000]}}
       - submit: {expect_error: true}
   - id: "08"
     role: direction
     title: La Direction valide la commande
     text: La Direction ouvre la commande, vérifie le client (encours, retards de paiement) et la valide si elle est d’accord. Elle seule peut le faire.
     do:
-      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 0}}
+      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 0, grand_total: [">", 10000]}}
       - submit: true
 checks:
   - when: Ligne sous le prix de la liste de référence.

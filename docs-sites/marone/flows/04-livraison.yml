@@ -36,13 +36,13 @@ steps:
     title: Les commandes à livrer
     text: "<strong>Vente → Commande client</strong>, filtre <strong>À livrer</strong>. Le magasinier voit client, dates et quantités : aucun prix."
     do:
-      - list: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1}}
+      - list: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, per_delivered: ["<", 100], status: ["!=", "Closed"]}}
   - id: "02"
     role: magasinier
     title: Ouvrir la commande
     text: La commande indique le dépôt et la date de livraison promise au client.
     do:
-      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1}}
+      - open: {doctype: Sales Order, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, per_delivered: ["<", 100], status: ["!=", "Closed"]}}
   - id: "03"
     role: magasinier
     title: Créer → Bon de livraison

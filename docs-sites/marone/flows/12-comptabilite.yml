@@ -35,10 +35,10 @@ steps:
   - id: "02"
     role: comptable
     title: Le grand livre d’une pièce
-    text: "Sur la facture, <strong>Voir → Grand livre</strong> : débit client, TVA collectée et ventes."
+    text: "Sur la facture, <strong>Vue → Grand livre</strong> : débit client, TVA collectée et ventes."
     do:
-      - click: {text: "Voir", alt: "View"}
-      - click: {text: "Grand livre", alt: "Accounting Ledger"}
+      - click: {text: "Vue", alt: "View"}
+      - click: {text: "Grand livre", alt: "Ledger"}
       - wait: 1500
 checks:
   - when: Le comptable ouvre une vente ou un achat.

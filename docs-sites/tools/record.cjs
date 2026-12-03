@@ -86,8 +86,14 @@ async function login(page, role) {
   const user = site.demo_users[role];
   if (!user) throw new Error(`no demo user for role ${role}`);
   await page.context().clearCookies();
-  const r = await page.request.post(`${BASE}/api/method/login`, { form: { usr: user, pwd: PASSWORD } });
-  if (!r.ok()) throw new Error(`login ${user} failed: HTTP ${r.status()}`);
+  // From inside the page: Chromium resolves *.localhost, Node's request client does not.
+  if (!page.url().startsWith(BASE)) await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
+  const status = await page.evaluate(async ([usr, pwd]) => {
+    const body = new URLSearchParams({ usr, pwd });
+    const r = await fetch("/api/method/login", { method: "POST", body, headers: { Accept: "application/json" } });
+    return r.status;
+  }, [user, PASSWORD]);
+  if (status !== 200) throw new Error(`login ${user} failed: HTTP ${status}`);
 }
 
 function control(name) {
@@ -102,16 +108,28 @@ async function typeInto(page, locator, value) {
 
 async function setLink(page, scope, name, value, pick) {
   const input = page.locator(`${scope} ${control(name)} input`).first();
-  await typeInto(page, input, value);
-  const option = page.locator(".awesomplete ul[role=listbox] li, .awesomplete li").filter({ hasText: pick || value }).first();
   try {
-    await option.waitFor({ state: "visible", timeout: 6000 });
-    await page.waitForTimeout(250);
-    await option.click();
+    await input.waitFor({ state: "visible", timeout: 5000 });
   } catch {
-    await input.press("Tab");
+    return frmSet(page, name, pick || value); // field hidden (tab, collapsed section): set it
+  }
+  try {
+    await typeInto(page, input, value);
+    const option = page.locator(".awesomplete ul[role=listbox] li, .awesomplete li").filter({ hasText: pick || value }).first();
+    try {
+      await option.waitFor({ state: "visible", timeout: 6000 });
+      await page.waitForTimeout(250);
+      await option.click();
+    } catch {
+      await input.evaluate((e) => e.blur());
+    }
+  } catch {
+    // covered or not clickable: the value is set below
   }
   await settle(page, 300);
+  // The dropdown can miss on a slow list: make sure the form holds the value.
+  const held = await page.evaluate((n) => window.cur_frm && cur_frm.doc[n], name).catch(() => null);
+  if (held !== (pick || value)) await frmSet(page, name, pick || value);
 }
 
 async function frmSet(page, name, value) {
@@ -119,8 +137,19 @@ async function frmSet(page, name, value) {
   await settle(page, 300);
 }
 
+async function gridRowByModel(page, spec) {
+  await page.evaluate(([s]) => {
+    const rows = cur_frm.doc[s.table] || [];
+    let row = s.add || !rows.length ? cur_frm.add_child(s.table) : s.index === "last" ? rows[rows.length - 1] : rows[(s.index || 1) - 1];
+    return frappe.model.set_value(row.doctype, row.name, s.field, s.value);
+  }, [spec]);
+  await page.evaluate((t) => cur_frm.refresh_field(t), spec.table);
+  await settle(page, 600);
+}
+
 async function gridRow(page, spec) {
   const table = page.locator(`.layout-main-section ${control(spec.table)}`).first();
+  if (!(await table.isVisible().catch(() => false))) return gridRowByModel(page, spec);
   await table.scrollIntoViewIfNeeded();
   if (spec.add) {
     await table.locator(".grid-add-row").first().click();
@@ -130,16 +159,19 @@ async function gridRow(page, spec) {
   const count = await rows.count();
   const idx = spec.index === "last" || spec.add ? count : spec.index || 1;
   const row = table.locator(`.grid-body .grid-row[data-idx="${idx}"]`);
-  await row.locator(`.grid-static-col[data-fieldname="${spec.field}"]`).click();
-  const input = row.locator(`${control(spec.field)} input`).first();
-  await input.waitFor({ state: "visible", timeout: 5000 });
-  if (spec.link) {
+  try {
+    await row.locator(`.grid-static-col[data-fieldname="${spec.field}"]`).click();
+    const input = row.locator(`${control(spec.field)} input`).first();
+    await input.waitFor({ state: "visible", timeout: 5000 });
     await typeInto(page, input, spec.value);
-    const option = page.locator(".awesomplete li").filter({ hasText: spec.value }).first();
-    try { await option.waitFor({ state: "visible", timeout: 6000 }); await option.click(); } catch { await input.press("Tab"); }
-  } else {
-    await typeInto(page, input, spec.value);
-    await input.press("Tab");
+    if (spec.link) {
+      const option = page.locator(".awesomplete li").filter({ hasText: spec.value }).first();
+      try { await option.waitFor({ state: "visible", timeout: 6000 }); await option.click(); } catch {}
+    }
+    // Blur rather than Tab: Tab on the last column of the last row adds an empty row.
+    await input.evaluate((e) => e.blur());
+  } catch {
+    return gridRowByModel(page, { ...spec, add: false, index: idx });
   }
   await settle(page, 400);
 }
@@ -159,16 +191,25 @@ async function clickPrimary(page) {
 }
 
 async function save(page) {
+  const saved = () => page.waitForFunction(() => window.cur_frm && !cur_frm.is_dirty() && !cur_frm.is_new(), null, { timeout: 6000 }).then(() => true, () => false);
   await page.keyboard.press("Control+s");
-  await page.waitForFunction(() => window.cur_frm && !cur_frm.is_dirty() && !cur_frm.is_new(), null, { timeout: 20000 });
+  if (!(await saved())) {
+    // No focus for the shortcut: the Save button, as a user would.
+    await page.locator(".page-head:visible .primary-action:visible").first().click().catch(() => {});
+    if (!(await saved())) {
+      await page.evaluate(() => cur_frm.save());
+      await page.waitForFunction(() => !cur_frm.is_dirty() && !cur_frm.is_new(), null, { timeout: 20000 });
+    }
+  }
   await settle(page, 700);
 }
 
 async function submit(page, spec) {
   const expectError = spec && spec.expect_error;
   await clickPrimary(page);
-  const confirm = page.locator(".modal.show .btn-primary").filter({ hasText: /Oui|Yes/ }).first();
-  try { await confirm.waitFor({ state: "visible", timeout: 5000 }); await page.waitForTimeout(400); await confirm.click(); } catch {}
+  const confirm = page.locator(".modal.show").getByRole("button", { name: /^\s*(Oui|Yes)\s*$/ }).last();
+  // The confirmation comes after a server check: it can take a while.
+  try { await confirm.waitFor({ state: "visible", timeout: 20000 }); await page.waitForTimeout(500); await confirm.click(); } catch {}
   if (expectError) {
     await page.locator(".modal.show .msgprint, .modal.show .modal-body").first().waitFor({ state: "visible", timeout: 15000 });
     await settle(page, 900);
@@ -182,8 +223,22 @@ async function createNext(page, label) {
   const group = page.locator(".page-actions .inner-group-button, .page-actions .btn-group").filter({ hasText: /Créer|Create/ }).first();
   await group.locator("button").first().click();
   await page.waitForTimeout(400);
-  await page.locator(".dropdown-menu.show .dropdown-item, .dropdown-menu.show a").filter({ hasText: label }).first().click();
-  await settle(page, 1200);
+  const item = page.locator(":is(.dropdown-menu.show, [role=menu]) :is(.dropdown-item, a, button, [role=menuitem])").filter({ hasText: label }).first();
+  await item.waitFor({ state: "visible", timeout: 8000 });
+  await page.waitForTimeout(300);
+  await item.click();
+  await settle(page, 1500);
+}
+
+async function ensureDesk(page) {
+  // After a picture (show_file, cards) the page holds no app: load the desk again.
+  // setContent keeps the window (and window.frappe): pictures mark it, see showFile.
+  const ready = await page.evaluate(() => !!(window.frappe && frappe.set_route && frappe.db) && !window.__guidePicture).catch(() => false);
+  if (!ready) {
+    await page.goto(BASE + "/app", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => window.frappe && frappe.set_route && frappe.db, null, { timeout: 30000 });
+    await settle(page, 800);
+  }
 }
 
 async function routeTo(page, route) {
@@ -223,6 +278,7 @@ async function showFile(page, spec) {
     table{border-collapse:collapse;margin:18px;background:#fff}td,th{border:1px solid #d4d4d4;padding:6px 12px;white-space:nowrap}
     th{background:#e9f2ec;font-weight:600}</style>
     <div class="bar">${spec.path}</div><table><tr>${cells(rows[0], "th")}</tr>${rows.slice(1).map((r) => `<tr>${cells(r, "td")}</tr>`).join("")}</table>`);
+  await page.evaluate(() => { window.__guidePicture = true; });
   await page.waitForTimeout(600);
 }
 
@@ -233,8 +289,43 @@ async function attach(page, spec) {
   await input.waitFor({ state: "attached", timeout: 8000 });
   await input.setInputFiles(file);
   await page.waitForTimeout(700);
-  await page.locator(".modal.show .btn-primary").filter({ hasText: /Télécharger|Envoyer|Upload/ }).first().click();
+  const upload = page.locator(".modal.show .file-uploader .btn-primary, .modal.show .modal-footer .btn-primary").first();
+  await upload.click();
+  await page.waitForFunction((n) => window.cur_frm && cur_frm.doc[n], spec.name, { timeout: 20000 }).catch(() => {});
   await settle(page, 1500);
+}
+
+// Data Import: Frappe 16's import wizard is its own bundle; upload and start through its server
+// methods, the wizard then shows the preview and the log as it would after a drop.
+async function importUpload(page, spec) {
+  const file = path.join(DATA.site_dir, "demo", spec.path);
+  const content = fs.readFileSync(file).toString("base64");
+  await page.evaluate(async ([name, b64]) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const form = new FormData();
+    form.append("file", new Blob([bytes], { type: "text/csv" }), name);
+    form.append("is_private", "1");
+    form.append("doctype", "Data Import");
+    form.append("docname", cur_frm.doc.name);
+    form.append("fieldname", "import_file");
+    const r = await fetch("/api/method/upload_file", { method: "POST", body: form, headers: { "X-Frappe-CSRF-Token": frappe.csrf_token, Accept: "application/json" } });
+    const url = (await r.json()).message.file_url;
+    await cur_frm.set_value("import_file", url);
+    await cur_frm.save();
+  }, [path.basename(file), content]);
+  await settle(page, 2500);
+}
+
+async function importStart(page) {
+  await page.evaluate(async () => {
+    await frappe.call({ method: "frappe.core.doctype.data_import.data_import.form_start_import", args: { data_import: cur_frm.doc.name } });
+  });
+  await page.waitForFunction(async () => {
+    const r = await frappe.db.get_value("Data Import", cur_frm.doc.name, "status");
+    return ["Success", "Partial Success", "Error"].includes(r.message.status);
+  }, null, { timeout: 120000, polling: 2000 });
+  await page.evaluate(() => cur_frm.reload_doc());
+  await settle(page, 2500);
 }
 
 async function act(page, action) {
@@ -243,22 +334,27 @@ async function act(page, action) {
   switch (kind) {
     case "goto": await page.goto(BASE + spec, { waitUntil: "domcontentloaded" }); return settle(page, 1200);
     case "open": {
+      await ensureDesk(page);
       const name = await firstName(page, spec.doctype, spec.filters || {});
       if (!name) throw new Error(`no ${spec.doctype} matching ${JSON.stringify(spec.filters)}`);
       return routeTo(page, ["Form", spec.doctype, name]);
     }
-    case "list": await page.evaluate((s) => { frappe.route_options = s.filters; frappe.set_route("List", s.doctype); }, spec); return settle(page, 1500);
-    case "report": await page.evaluate((s) => { frappe.route_options = s.filters || {}; frappe.set_route("query-report", s.name); }, spec); return settle(page, 2500);
+    case "list": await ensureDesk(page); await page.evaluate((s) => { frappe.route_options = s.filters; frappe.set_route("List", s.doctype); }, spec); return settle(page, 1500);
+    case "report": await ensureDesk(page); await page.evaluate((s) => { frappe.route_options = s.filters || {}; frappe.set_route("query-report", s.name); }, spec); return settle(page, 2500);
     case "field": return typeInto(page, page.locator(`.layout-main-section ${control(spec.name)} :is(input, textarea)`).first(), spec.value).then(() => settle(page, 300));
     case "link": return setLink(page, ".layout-main-section", spec.name, spec.value, spec.pick);
     case "select": return frmSet(page, spec.name, spec.value);
+    case "date": return frmSet(page, spec.name, spec.value); // ISO date; the field shows the site format
     case "row": return gridRow(page, spec);
     case "save": return save(page);
     case "submit": return submit(page, spec === true ? {} : spec);
     case "create": return createNext(page, spec);
+    case "primary": await clickPrimary(page); return settle(page, 1500);
+    case "import_upload": return importUpload(page, spec);
+    case "import_start": return importStart(page);
     case "click": return clickText(page, typeof spec === "string" ? { text: spec } : spec);
     case "tab": await page.locator(".form-tabs .nav-link").filter({ hasText: spec }).first().click(); return settle(page, 700);
-    case "scroll": await page.locator(`.layout-main-section ${control(spec)}`).first().scrollIntoViewIfNeeded(); return page.waitForTimeout(600);
+    case "scroll": { const el = page.locator(`.layout-main-section ${control(spec)}`).first(); if (await el.isVisible().catch(() => false)) await el.scrollIntoViewIfNeeded(); return page.waitForTimeout(600); }
     case "highlight": return highlight(page, spec);
     case "wait": return page.waitForTimeout(+spec);
     case "wait_text": return page.locator(`text=/${spec.text}|${spec.alt || spec.text}/`).first().waitFor({ timeout: spec.timeout || 20000 });

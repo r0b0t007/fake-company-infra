@@ -36,7 +36,7 @@ steps:
     title: "Depuis le BL : Créer → Facture de vente"
     text: Ouvrez le BL validé, puis <strong>Créer → Facture de vente</strong>.
     do:
-      - open: {doctype: Delivery Note, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 0}}
+      - open: {doctype: Delivery Note, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 0, per_billed: ["<", 100]}}
       - create: "Facture de vente"
   - id: "02"
     role: gestionnaire
@@ -64,7 +64,7 @@ steps:
     do:
       - goto: /app/sales-invoice/new
       - link: {name: customer, value: "Pâtisserie Exemple Tétouan"}
-      - click: {text: "Obtenir des articles depuis", alt: "Get Items From"}
+      - click: {text: "Obtenir", alt: "Get Items"}
       - wait: 800
 checks:
   - when: Facture d’articles stockés sans BL.

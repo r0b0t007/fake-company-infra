@@ -36,10 +36,10 @@ steps:
   - id: "01"
     role: magasinier
     title: "Depuis le BL : Créer → Retour"
-    text: Ouvrez le BL du client, puis <strong>Créer → Retour</strong>. Les quantités apparaissent en négatif.
+    text: Ouvrez le BL du client, puis <strong>Créer → Retour de Ventes</strong>. Les quantités apparaissent en négatif.
     do:
       - open: {doctype: Delivery Note, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 0}}
-      - create: "Retour"
+      - create: "Retour de Ventes"
   - id: "02"
     role: magasinier
     title: Ne garder que ce qui revient

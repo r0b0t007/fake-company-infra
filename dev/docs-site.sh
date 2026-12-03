@@ -21,7 +21,10 @@ apps="$(yq -r '[.apps[].url | sub(".*/"; "")] | join(" ")' "$here/tenants/$tenan
 password="$(sed -n 's/^ *DOCS_DEMO_PASSWORD: *//p' "$here/dev/compose.yml" | head -1)"
 [[ -n "$password" ]] || { echo "DOCS_DEMO_PASSWORD missing in dev/compose.yml" >&2; exit 1; }
 
-dc() { MSYS_NO_PATHCONV=1 docker compose -f "$here/dev/compose.yml" exec -T "$@"; }
+compose_file="$here/dev/compose.yml"
+# Git Bash: the container paths below must not be rewritten, so give docker a Windows path here.
+command -v cygpath >/dev/null && compose_file="$(cygpath -m "$compose_file")"
+dc() { MSYS_NO_PATHCONV=1 docker compose -f "$compose_file" exec -T "$@"; }
 bench() { dc -w /home/frappe/benches/frappe-bench frappe bench "$@"; }
 
 if ! dc frappe test -d "/home/frappe/benches/frappe-bench/sites/$site"; then

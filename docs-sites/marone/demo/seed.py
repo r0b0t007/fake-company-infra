@@ -158,6 +158,10 @@ for code, name, group, sell, _buy, _cost in ITEMS:
 			"uoms": [{"uom": "Unité", "conversion_factor": 1}, {"uom": "Carton", "conversion_factor": 24}],
 		},
 	)
+	item = frappe.get_doc("Item", code)
+	if not any(d.company == COMPANY for d in item.item_defaults):
+		item.append("item_defaults", {"company": COMPANY, "default_warehouse": WH_MAIN})
+		item.save(ignore_permissions=True)
 	if not frappe.db.exists("Item Price", {"item_code": code, "price_list": SELLING}):
 		frappe.get_doc(
 			{"doctype": "Item Price", "item_code": code, "price_list": SELLING, "price_list_rate": sell}
@@ -300,9 +304,10 @@ def quotation(qty_red, qty_or, days):
 			"transaction_date": add_days(nowdate(), days),
 			"valid_till": add_days(nowdate(), 27),
 			"selling_price_list": SELLING,
+			# Prices given here: a document inserted from code does not fetch them from the list.
 			"items": [
-				{"item_code": "DEMO-COL-ROUGE", "qty": qty_red},
-				{"item_code": "DEMO-SPRAY-OR", "qty": qty_or},
+				{"item_code": "DEMO-COL-ROUGE", "qty": qty_red, "price_list_rate": 45, "rate": 45},
+				{"item_code": "DEMO-SPRAY-OR", "qty": qty_or, "price_list_rate": 120, "rate": 120},
 			],
 		}
 	).insert(ignore_permissions=True)
@@ -317,6 +322,8 @@ def sales_chain(key, qty_red, qty_or, days, pay):
 		d = make_sales_order(qt.name)
 		d.delivery_date = add_days(nowdate(), 2)
 		d.set_warehouse = WH_MAIN
+		for row in d.items:
+			row.warehouse = WH_MAIN
 		d.insert(ignore_permissions=True)
 		d.submit()
 		return d
@@ -328,7 +335,11 @@ def sales_chain(key, qty_red, qty_or, days, pay):
 
 		def payment():
 			d = get_payment_entry("Sales Invoice", si_doc.name)
+			from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
+
 			d.mode_of_payment = "Espèces" if frappe.db.exists("Mode of Payment", "Espèces") else "Cash"
+			# In code, the mode does not move the money to its account as the form does.
+			d.paid_to = get_bank_cash_account(d.mode_of_payment, COMPANY)["account"]
 			d.insert(ignore_permissions=True)
 			d.submit()
 			return d
@@ -343,8 +354,8 @@ def _submit(doc):
 	return doc
 
 
-dn1 = sales_chain("s1", 24, 6, -6, pay=True)
-sales_chain("s2", 12, 3, -3, pay=False)
+dn1 = sales_chain("v1", 24, 6, -6, pay=True)
+sales_chain("v2", 12, 3, -3, pay=False)
 
 
 def ret():
@@ -356,6 +367,34 @@ def ret():
 
 
 step("return_dn", ret)
+
+
+# One starting document per flow, so a flow does not depend on the one recorded before it.
+def open_order():
+	qt = quotation(10, 2, -2)
+	d = make_sales_order(qt.name)
+	d.delivery_date = add_days(nowdate(), 3)
+	d.set_warehouse = WH_MAIN
+	for row in d.items:
+		row.warehouse = WH_MAIN
+	return _submit(d)
+
+
+open_so = step("open_so", open_order)
+
+
+def open_delivery():
+	qt = quotation(8, 2, -1)
+	d = make_sales_order(qt.name)
+	d.delivery_date = add_days(nowdate(), 1)
+	d.set_warehouse = WH_MAIN
+	for row in d.items:
+		row.warehouse = WH_MAIN
+	so = _submit(d)
+	return _submit(make_delivery_note(so.name))
+
+
+step("open_dn", open_delivery)
 
 
 def transfer():
@@ -403,12 +442,34 @@ def big_order():
 			"delivery_date": add_days(nowdate(), 5),
 			"set_warehouse": WH_MAIN,
 			"selling_price_list": SELLING,
-			"items": [{"item_code": "DEMO-COL-ROUGE", "qty": 250, "delivery_date": add_days(nowdate(), 5)}],
+			"items": [
+				{
+					"item_code": "DEMO-COL-ROUGE",
+					"qty": 250,
+					"price_list_rate": 45,
+					"rate": 45,
+					"warehouse": WH_MAIN,
+					"delivery_date": add_days(nowdate(), 5),
+				}
+			],
 		}
 	).insert(ignore_permissions=True)
 
 
-step("big_order_draft", big_order)
+big = step("big_order_draft", big_order)
+if big.docstatus != 0:  # submitted by an earlier recording: a new draft for the next one
+	big = big_order()
+	done["big_order_draft"] = [big.doctype, big.name]
+	frappe.db.set_default(STATE, json.dumps(done))
+
+# Credit limit relative to what the customer already owes or has on order (recordings add orders):
+# a normal order (about 2,000 MAD) passes, the big draft order (about 13,500 MAD) needs the Direction.
+from erpnext.selling.doctype.customer.customer import get_customer_outstanding  # noqa: E402
+
+exposure = get_customer_outstanding(customer.name, COMPANY, ignore_outstanding_sales_order=False)
+frappe.db.set_value(
+	"Customer Credit Limit", {"parent": customer.name, "company": COMPANY}, "credit_limit", round(exposure) + 6000
+)
 
 frappe.db.commit()
 print(json.dumps(done, ensure_ascii=False))

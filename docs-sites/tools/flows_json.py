@@ -14,4 +14,5 @@ from build import load_flows, load_yaml  # noqa: E402
 site_dir = Path(sys.argv[1]).resolve()
 site = load_yaml(site_dir / "site.yml")
 flows = load_flows(site_dir, site["roles"])
-json.dump({"site_dir": str(site_dir), "site": site, "flows": flows}, sys.stdout, ensure_ascii=False)
+# ASCII escapes: the Windows console encoding cannot hold every character of the guide.
+json.dump({"site_dir": str(site_dir), "site": site, "flows": flows}, sys.stdout)

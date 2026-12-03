@@ -71,9 +71,9 @@ steps:
   - id: "05"
     role: direction
     title: "Carton, boîte : les unités de conditionnement"
-    text: "Dans <strong>Unités de mesure</strong>, ajoutez une ligne par conditionnement avec son <strong>facteur</strong> : Carton = 24 si un carton contient 24 unités. Les commandes et les BL pourront alors se faire au carton, le stock reste compté à l’unité."
+    text: "Dans l’onglet <strong>UdM</strong> (unités de mesure), ajoutez une ligne par conditionnement avec son <strong>facteur</strong> : Carton = 24 si un carton contient 24 unités. Les commandes et les BL pourront alors se faire au carton, le stock reste compté à l’unité."
     do:
-      - scroll: uoms
+      - tab: "UdM"
       - row: {table: uoms, add: true, field: uom, value: "Carton", link: true}
       - row: {table: uoms, index: last, field: conversion_factor, value: "24"}
       - save: true

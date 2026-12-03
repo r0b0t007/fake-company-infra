@@ -52,14 +52,14 @@ steps:
   - id: "02"
     role: direction
     title: Télécharger le modèle
-    text: <strong>Télécharger le modèle</strong>, format <strong>Excel</strong>, avec les colonnes obligatoires et celles dont vous avez besoin (code, nom, groupe, unité, description, code-barres…). Le fichier s’ouvre dans Excel.
+    text: "<strong>Télécharger le modèle</strong> : type de fichier <strong>Excel</strong> (ou CSV), <strong>Modèle vierge</strong>. Les colonnes obligatoires sont déjà cochées ; ajoutez celles dont vous avez besoin (description, code-barres…), puis <strong>Exporter</strong>."
     do:
       - click: {text: "Télécharger le modèle"}
       - wait: 1200
   - id: "03"
     role: direction
     title: Une ligne par article
-    text: Remplissez une ligne par article. <strong>Code de l’article</strong>, <strong>Groupe d’article</strong> et <strong>Unité de base</strong> sont obligatoires. Écrivez le groupe et l’unité exactement comme dans Marone Gestion. Enregistrez le fichier en .xlsx.
+    text: Remplissez une ligne par article. <strong>Code de l’article</strong>, <strong>Groupe d’article</strong> et <strong>Unité de base</strong> sont obligatoires. Écrivez le groupe et l’unité exactement comme dans Marone Gestion. Enregistrez le fichier (.xlsx ou .csv).
     tip: Pour les conditionnements (carton de 24), remplissez les colonnes du tableau « Unités de mesure » sur une deuxième ligne sous l’article, colonne code vide.
     shot: true
     do:
@@ -67,20 +67,17 @@ steps:
       - show_file: {path: "articles-exemple.csv", caption: "Le modèle rempli : une ligne par article"}
   - id: "04"
     role: direction
-    title: Joindre le fichier et lire l’aperçu
-    text: Dans <strong>Fichier à importer</strong>, joignez le fichier puis <strong>Enregistrer</strong>. L’<strong>aperçu</strong> montre les lignes et signale en rouge les valeurs refusées (groupe inconnu, unité mal écrite…). Corrigez le fichier et joignez-le à nouveau tant qu’il reste des erreurs.
+    title: Déposer le fichier, lire l’aperçu
+    text: "Dans <strong>Télécharger le fichier</strong>, glissez le fichier dans la zone (ou cliquez pour le choisir). <strong>Suivant</strong> : l’étape <strong>Aperçu</strong> montre les lignes, l’étape <strong>Fix issues</strong> signale les valeurs refusées (groupe inconnu, unité mal écrite…). Corrigez le fichier et déposez-le à nouveau tant qu’il reste des erreurs."
     do:
-      - attach: {name: import_file, path: "articles-exemple.csv"}
-      - save: true
-      - scroll: import_preview
+      - open: {doctype: Data Import, filters: {reference_doctype: Item, status: Pending}}
+      - import_upload: {path: "articles-exemple.csv"}
   - id: "05"
     role: direction
-    title: Démarrer l’importation
-    text: "Cliquez sur <strong>Démarrer l’importation</strong>. Le journal affiche chaque ligne : créée, ou en échec avec la raison. Les lignes en échec s’exportent pour être corrigées et réimportées seules."
+    title: Importer
+    text: "<strong>Suivant</strong> jusqu’à l’étape <strong>Importer</strong>, puis lancez l’importation. Le statut passe à <strong>Succès</strong> ; le journal affiche chaque ligne, créée ou en échec avec la raison. Les lignes en échec s’exportent pour être corrigées et réimportées seules."
     do:
-      - click: {text: "Démarrer l'importation", alt: "Start Import"}
-      - wait_text: {text: "Succès", alt: "Success", timeout: 60000}
-      - scroll: import_log_preview
+      - import_start: true
   - id: "06"
     role: direction
     title: Vérifier dans la liste des articles

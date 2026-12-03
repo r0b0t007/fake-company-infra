@@ -45,7 +45,7 @@ steps:
     do:
       - link: {name: mode_of_payment, value: "Chèque client"}
       - field: {name: reference_no, value: "CHQ-0001234"}
-      - field: {name: reference_date, value: "{date}"}
+      - date: {name: reference_date, value: "{date}"}
   - id: "03"
     role: gestionnaire
     title: La facture réglée par ce paiement
