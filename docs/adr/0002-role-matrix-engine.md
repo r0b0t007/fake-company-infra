@@ -38,6 +38,7 @@ The data lists roles, role profiles, rights per DocType and role (short codes), 
 
 - A report's Custom Role is its own roles plus the matrix roles listed. Duplicates are deleted.
 - A setting is applied once, and only if the field is empty. A field the site does not have yet is retried at the next run.
+- A single DocType that an app syncs as a fixture is rewritten at every migrate, and the fields its file does not carry come back empty. For such a DocType the engine sets its values again whenever they are empty.
 
 ## The frozen-permissions risk and its mitigation
 
@@ -45,7 +46,7 @@ Custom DocPerm still freezes the managed DocTypes. The OR refresh brings new sta
 
 - a right that ERPNext removes from a standard row;
 - a standard row that ERPNext gives to a matrix role (the matrix owns those roles);
-- changes to the rows that a site edits by hand in Role Permission Manager. The next migrate keeps the site's extra grants but puts the matrix roles back.
+- changes to the rows that a site edits by hand in Role Permission Manager. The next migrate keeps the site's extra grants, puts the matrix roles back, and also restores a standard right that someone removed from a standard role on a managed DocType.
 
 To keep this surface small:
 
@@ -69,6 +70,8 @@ Good:
 
 Bad:
 
-- Changes that a site makes for matrix roles by hand are put back at each migrate. Change the data instead.
+- Changes that a site makes by hand on a managed DocType are put back at each migrate (matrix roles exactly, standard roles up to their standard rights). Change the data instead.
 - Permlevels only guard fields. A whitelisted method that returns a cost (`get_item_details` returns valuation_rate, `get_stock_balance_for` returns a stock count line's valuation), a report or a number card that sums a hidden field still shows the cost to whoever may call it. Report roles, number card roles and the matrix rights must close those.
 - Input fields on a parent (header discount, discount percentage) cannot be hidden.
+- The version history that a form loads (`getdoc` docinfo) carries the raw before and after values of tracked DocTypes; the browser only hides them on screen. Jinja print formats print what their template prints. Both need their own fix (follow-up).
+- A user who cannot write a hidden level and edits a saved draft gets the hidden fields of the existing child rows put back to their saved values. Changing the item or unit of such a row keeps the old price (follow-up: a check in a generic app).
