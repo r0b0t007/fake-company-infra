@@ -23,6 +23,8 @@ The data lists roles, role profiles, rights per DocType and role (short codes), 
 
 ### Replace semantics, for the matrix roles only
 
+- Matrix roles must be the client's own roles. The engine refuses Administrator, Guest, All, Desk User, System Manager and any role that a DocType grants as standard, because it owns, and deletes, every Custom DocPerm row of a matrix role.
+
 - On each DocType the matrix manages, the standard rows are copied once (`setup_custom_perms`), as Role Permission Manager does.
 - A matrix role gets exactly one row per DocType and level, with the matrix flags. Any other row of a matrix role, on any DocType, is deleted. A right taken out of the data leaves every site at the next migrate.
 - Every other role (ERPNext's, HRMS's, another app's) is never deleted. For each standard row of a managed DocType, the matching custom row must exist, and the standard flags are OR-ed into it at each run.
@@ -30,7 +32,11 @@ The data lists roles, role profiles, rights per DocType and role (short codes), 
 ### Hidden fields
 
 - The engine writes permlevel Property Setters marked with its module, and deletes its own setters that the data no longer lists.
-- It never puts a level on a Table field. On a parent DocType the `*currency` and `*valuation` helpers take read-only (computed) fields only. Amounts are hidden in the child tables, whose rows Frappe does not reset on a new document.
+- It never puts a level on a Table field. On a parent DocType the `*currency` and `*valuation` helpers take read-only (computed) fields only. Amounts are hidden in the child tables, input fields such as rates included, because Frappe does not reset the child rows of a new document.
+- A saved document is different. For a user who cannot write the level, Frappe resets the hidden fields of every child row before validate: an existing row gets its saved values back, and a new row gets the child DocType's defaults (a rate of 0). ERPNext only fetches empty values again, so it keeps the zeros. A row whose item or unit changed also keeps the old item's rate. The engine adds a guard, a `before_validate` handler driven by each group's `guard` data, for these users:
+  - a new or re-keyed row (`row_keys`: item, unit, conversion factor, warehouse, batch) gets its hidden fields copied from the line it was made from (`copy_from`, such as the purchase order line), or emptied so that ERPNext fetches them again from the price list or the valuation;
+  - `refetch_always` fields are emptied on every row (a stock count's valuation is fetched again at posting, so a count saved on day 10 and submitted on day 15 does not revalue the stock). The owner, who writes the level, can still revalue;
+  - a submit is refused when a row lacks its `submit_requires` link (a purchase receipt line without its order line), because the user would book a price they cannot see.
 - For a child field, the engine finds every parent DocType (DocField and Custom Field) and gives the readers their level row on each parent where they can read level 0.
 - Levels 5 and above are used. ERPNext uses 1 and 2 on some DocTypes, and "All" reads level 1 on Sales Invoice. The engine warns when a level it uses has standard rows.
 
@@ -38,7 +44,11 @@ The data lists roles, role profiles, rights per DocType and role (short codes), 
 
 - A report's Custom Role is its own roles plus the matrix roles listed. Duplicates are deleted.
 - A setting is applied once, and only if the field is empty. A field the site does not have yet is retried at the next run.
-- A single DocType that an app syncs as a fixture is rewritten at every migrate, and the fields its file does not carry come back empty. For such a DocType the engine sets its values again whenever they are empty.
+- A single DocType that an app syncs as a fixture is rewritten at every migrate, and the fields its file does not carry come back empty. Such a DocType's values belong in the fixture file, complete; the engine only re-sets empty values as a fallback. Settings go through the document, so its validation runs.
+
+### Install order
+
+`after_app_install` runs before the installing app's fixtures are synced, and the engine commits in the middle of the install. A fresh site must be migrated after its apps are installed. `scripts/remote/deploy-on-server.sh` does this.
 
 ## The frozen-permissions risk and its mitigation
 
@@ -73,5 +83,6 @@ Bad:
 - Changes that a site makes by hand on a managed DocType are put back at each migrate (matrix roles exactly, standard roles up to their standard rights). Change the data instead.
 - Permlevels only guard fields. A whitelisted method that returns a cost (`get_item_details` returns valuation_rate, `get_stock_balance_for` returns a stock count line's valuation), a report or a number card that sums a hidden field still shows the cost to whoever may call it. Report roles, number card roles and the matrix rights must close those.
 - Input fields on a parent (header discount, discount percentage) cannot be hidden.
+- A document mapped for a form (`make_mapped_doc`, such as Create > Purchase Receipt from an order) reaches the browser with its hidden values. They are not removed, because the new document needs the order's rates; without them ERPNext would fetch list prices.
 - The version history that a form loads (`getdoc` docinfo) carries the raw before and after values of tracked DocTypes; the browser only hides them on screen. Jinja print formats print what their template prints. Both need their own fix (follow-up).
-- A user who cannot write a hidden level and edits a saved draft gets the hidden fields of the existing child rows put back to their saved values. Changing the item or unit of such a row keeps the old price (follow-up: a check in a generic app).
+- The guard only covers the row keys, links and fields that the data lists. Another way to change a row's meaning keeps its old hidden values.
