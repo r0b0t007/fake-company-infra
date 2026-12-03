@@ -40,7 +40,7 @@
   {% if flow.video | default(true) %}
   <section class="block" id="video">
     <h2>La vidéo</h2>
-    <p>{{ flow.video_intro | default("Le même flux, filmé sur le site de test avec des données d’exemple.") }}</p>
+    <p>{{ flow.video_intro | default("Le même flux, filmé sur un site de démonstration avec des données d’exemple fictives.") }}</p>
     {{ video(missing, root, flow) }}
   </section>
   {% endif %}

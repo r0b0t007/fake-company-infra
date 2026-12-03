@@ -35,7 +35,7 @@ steps:
   - id: "02"
     role: comptable
     title: Le grand livre d’une pièce
-    text: "Sur la facture, <strong>Vue → Grand livre</strong> : débit client, TVA collectée et ventes."
+    text: "Sur la facture, <strong>Vue → Grand livre</strong> : débit du client, crédit des ventes et, quand la facture en a, de la TVA collectée."
     do:
       - click: {text: "Vue", alt: "View"}
       - click: {text: "Grand livre", alt: "Ledger"}

@@ -341,7 +341,12 @@ async function act(page, action) {
     }
     case "list": await ensureDesk(page); await page.evaluate((s) => { frappe.route_options = s.filters; frappe.set_route("List", s.doctype); }, spec); return settle(page, 1500);
     case "report": await ensureDesk(page); await page.evaluate((s) => { frappe.route_options = s.filters || {}; frappe.set_route("query-report", s.name); }, spec); return settle(page, 2500);
-    case "field": return typeInto(page, page.locator(`.layout-main-section ${control(spec.name)} :is(input, textarea)`).first(), spec.value).then(() => settle(page, 300));
+    case "field": {
+      const el = page.locator(`.layout-main-section ${control(spec.name)} :is(input, textarea)`).first();
+      try { await el.waitFor({ state: "visible", timeout: 6000 }); await typeInto(page, el, spec.value); await el.evaluate((e) => e.blur()); }
+      catch { await frmSet(page, spec.name, spec.value); } // shown only after another field changes
+      return settle(page, 300);
+    }
     case "link": return setLink(page, ".layout-main-section", spec.name, spec.value, spec.pick);
     case "select": return frmSet(page, spec.name, spec.value);
     case "date": return frmSet(page, spec.name, spec.value); // ISO date; the field shows the site format
