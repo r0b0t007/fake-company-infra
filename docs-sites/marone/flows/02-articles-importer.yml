@@ -1,0 +1,96 @@
+slug: articles-importer
+number: "02"
+group: articles
+title: Importer plusieurs articles
+short: Importer des articles
+summary: Des dizaines d’articles d’un coup, depuis un fichier Excel. Même résultat que la création une par une, en quelques minutes.
+roles: [direction, proprietaire]
+before:
+  - "Utilisez toujours le modèle téléchargé depuis Marone Gestion : les colonnes ont les bons noms."
+  - Les groupes d’articles et les unités utilisés dans le fichier doivent déjà exister (orthographe exacte).
+  - Commencez par un petit fichier (5 lignes) pour vérifier, puis le fichier complet.
+chart: |
+  flowchart TB
+    subgraph DIR["Direction ou Propriétaire"]
+      direction TB
+      I1["Importation de données :<br/>Nouveau, type « Article »"] --> I2["Télécharger le modèle<br/>(Excel)"]
+      I2 --> I3["Remplir une ligne<br/>par article"]
+      I3 --> I4["Joindre le fichier,<br/>Enregistrer"]
+      I4 --> I5{"Aperçu :<br/>des erreurs ?"}
+      I5 -- "oui" --> I6["Corriger le fichier<br/>et le joindre à nouveau"]
+      I6 --> I4
+      I5 -- "non" --> I7["Démarrer l’importation"]
+      I7 --> I8{"Lignes en échec ?"}
+      I8 -- "oui" --> I9["Exporter les lignes en échec,<br/>corriger, réimporter"]
+      I8 -- "non" --> I10(["Articles créés"])
+      I9 --> I4
+    end
+    subgraph PRO["Propriétaire"]
+      direction TB
+      P1["Importer les prix :<br/>type « Prix de l’article »"]
+    end
+    I10 --> P1
+    style DIR fill:#fdeadf,stroke:#f79667
+    style PRO fill:#fde3e6,stroke:#f15d69
+documents:
+  - name: Importation de données
+    by: [direction, proprietaire]
+    effect: Le fichier, l’aperçu, le journal de chaque ligne (créée ou en échec). Elle reste consultable.
+  - name: Article
+    by: [direction, proprietaire]
+    effect: Une fiche par ligne du fichier, comme une création à la main.
+steps:
+  - id: "01"
+    role: direction
+    title: Nouvelle importation, type « Article »
+    text: Tapez <em>Importation de données</em> dans la barre de recherche, puis <strong>+ Ajouter</strong>. Choisissez le type de document <strong>Article</strong> et <strong>Insérer de nouveaux enregistrements</strong>, puis <strong>Enregistrer</strong>.
+    do:
+      - goto: /app/data-import/new
+      - link: {name: reference_doctype, value: "Article", pick: "Item"}
+      - select: {name: import_type, value: "Insert New Records"}
+      - save: true
+  - id: "02"
+    role: direction
+    title: Télécharger le modèle
+    text: "<strong>Télécharger le modèle</strong> : type de fichier <strong>Excel</strong> (ou CSV), <strong>Modèle vierge</strong>. Les colonnes obligatoires sont déjà cochées ; ajoutez celles dont vous avez besoin (description, code-barres…), puis <strong>Exporter</strong>."
+    do:
+      - click: {text: "Télécharger le modèle"}
+      - wait: 1200
+  - id: "03"
+    role: direction
+    title: Une ligne par article
+    text: Remplissez une ligne par article. <strong>Code de l’article</strong>, <strong>Groupe d’article</strong> et <strong>Unité de base</strong> sont obligatoires. Écrivez le groupe et l’unité exactement comme dans Marone Gestion. Enregistrez le fichier (.xlsx ou .csv).
+    tip: Pour les conditionnements (carton de 24), remplissez les colonnes du tableau « Unités de mesure » sur une deuxième ligne sous l’article, colonne code vide.
+    shot: true
+    do:
+      - close_dialog: true
+      - show_file: {path: "articles-exemple.csv", caption: "Le modèle rempli : une ligne par article"}
+  - id: "04"
+    role: direction
+    title: Déposer le fichier, lire l’aperçu
+    text: "Dans <strong>Télécharger le fichier</strong>, glissez le fichier dans la zone (ou cliquez pour le choisir). <strong>Suivant</strong> : l’étape <strong>Aperçu</strong> montre les lignes, l’étape <strong>Fix issues</strong> signale les valeurs refusées (groupe inconnu, unité mal écrite…). Corrigez le fichier et déposez-le à nouveau tant qu’il reste des erreurs."
+    do:
+      - open: {doctype: Data Import, filters: {reference_doctype: Item, status: Pending}}
+      - import_upload: {path: "articles-exemple.csv"}
+  - id: "05"
+    role: direction
+    title: Importer
+    text: "<strong>Suivant</strong> jusqu’à l’étape <strong>Importer</strong>, puis lancez l’importation. Le statut passe à <strong>Succès</strong> ; le journal affiche chaque ligne, créée ou en échec avec la raison. Les lignes en échec s’exportent pour être corrigées et réimportées seules."
+    do:
+      - import_start: true
+  - id: "06"
+    role: direction
+    title: Vérifier dans la liste des articles
+    text: Les nouveaux articles apparaissent dans la liste. Ouvrez-en un ou deux pour vérifier le groupe, l’unité et les conditionnements.
+    do:
+      - list: {doctype: Item, filters: {item_code: ["like", "DEMO-IMP-%"]}}
+checks:
+  - when: Valeur inconnue (groupe, unité, liste de prix).
+    then: La ligne est refusée ; les autres sont importées. Corrigez et réimportez seulement les lignes en échec.
+  - when: Code déjà existant.
+    then: La ligne est refusée en mode « Insérer ». Pour modifier des articles existants, choisissez <strong>Mettre à jour des enregistrements existants</strong> et gardez la colonne ID.
+faq:
+  - q: Peut-on importer les prix en même temps ?
+    a: "Non : les prix sont un autre type de document. Après les articles, le Propriétaire importe un fichier de type <strong>Prix de l’article</strong> (article, liste « Vente standard », prix)."
+  - q: Combien de lignes à la fois ?
+    a: Jusqu’à quelques milliers. Au-delà de 500 lignes, l’importation tourne en arrière-plan ; vous pouvez fermer la page et revenir.

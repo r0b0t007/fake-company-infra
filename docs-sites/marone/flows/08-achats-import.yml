@@ -1,0 +1,92 @@
+slug: achats-import
+number: "08"
+group: achats
+title: Achat et importation
+short: Achat et importation
+summary: Réservé au Propriétaire. De la commande au fournisseur étranger au coût de revient de chaque article, frais d’importation compris.
+roles: [proprietaire, magasinier, comptable]
+chart: |
+  flowchart TB
+    subgraph PRO["Propriétaire"]
+      direction TB
+      P1["Commande fournisseur<br/>(devise, taux du jour)"] --> P2["Valider"]
+      P2 --> P3["Dossier d’importation :<br/>transport, BL, DUM, dates"]
+      P3 --> P4["Frais : transport,<br/>douane, transit…<br/>estimés puis réels"]
+      P4 --> P5["Coût de revient par article<br/>et prix suggéré"]
+      P6["Facture fournisseur :<br/>n° et date du fournisseur"]
+      P7["Répartir les frais<br/>sur la réception"]
+    end
+    subgraph MAG["Magasinier"]
+      direction TB
+      M1["Réception : quantités<br/>acceptées / refusées<br/>(flux Réception)"]
+    end
+    subgraph CPT["Comptable"]
+      direction TB
+      K1["Contrôle des factures<br/>et des frais"]
+    end
+    P5 --> M1
+    M1 --> P6
+    M1 --> P7
+    P6 --> K1
+    P7 --> K1
+    style PRO fill:#fde3e6,stroke:#f15d69
+    style MAG fill:#f5ecdc,stroke:#b8893a
+    style CPT fill:#ece6f6,stroke:#7a5cc0
+documents:
+  - name: Commande fournisseur
+    by: [proprietaire]
+    effect: L’engagement d’achat, dans la devise du fournisseur. Les prix servent ensuite à la réception et à la facture.
+  - name: Dossier d’importation
+    by: [proprietaire]
+    effect: Regroupe l’expédition, les articles, les frais et le coût de revient d’un arrivage.
+  - name: Facture fournisseur
+    by: [proprietaire]
+    effect: La dette envers le fournisseur. Reprend le prix de la commande ; seul le Propriétaire peut le changer.
+steps:
+  - id: "01"
+    role: proprietaire
+    title: La commande au fournisseur
+    text: <strong>Achat → Commande fournisseur</strong>. Le fournisseur, sa devise (euro, dollar, yuan), le taux du jour, les articles et les prix d’achat. Enregistrez puis validez.
+    tip: La Direction, la gestionnaire et le magasinier n’ont pas accès à cet écran.
+    do:
+      - open: {doctype: Purchase Order, filters: {supplier: "Fournisseur Exemple Europe", docstatus: 1}}
+  - id: "02"
+    role: proprietaire
+    title: "Dossier d’importation : l’expédition"
+    text: <strong>Importation → Dossier d’importation</strong>. Mode de transport, ports, numéro de BL, DUM, dates prévues et réelles, documents joints.
+    do:
+      - open: {doctype: Dossier Importation, filters: {}}
+  - id: "03"
+    role: proprietaire
+    title: Les articles du dossier
+    text: Repris de la commande fournisseur, avec leur valeur en dirhams au taux du dossier.
+    do:
+      - tab: "Articles"
+  - id: "04"
+    role: proprietaire
+    title: Les frais d’importation
+    text: Une ligne par frais (fret, dédouanement, transit, magasinage…), le montant estimé puis le réel, et la clé de répartition (valeur, poids, quantité).
+    do:
+      - tab: "Coûts"
+  - id: "05"
+    role: proprietaire
+    title: Coût de revient et prix suggéré
+    text: Le coût de revient de chaque article, frais compris, et un prix de vente suggéré selon la marge choisie. Le Propriétaire reporte les prix retenus dans la liste « Vente standard ».
+    do:
+      - tab: "Coût de revient"
+  - id: "06"
+    role: proprietaire
+    title: La facture du fournisseur
+    text: Depuis la commande ou la réception, <strong>Créer → Facture d’achat</strong>. Saisissez le <strong>numéro</strong> et la <strong>date</strong> de la facture du fournisseur, puis validez.
+    do:
+      - open: {doctype: Purchase Invoice, filters: {supplier: "Fournisseur Exemple Europe"}}
+checks:
+  - when: Facture fournisseur à un autre prix que la commande.
+    then: Seul le Propriétaire peut valider ; la différence apparaît en comptabilité.
+  - when: Frais réels différents des estimés.
+    then: Le coût de revient est recalculé avec les frais réels avant la répartition sur le stock.
+faq:
+  - q: Le taux de change change entre la commande et la facture.
+    a: La facture prend son taux ; l’écart de change est passé automatiquement en comptabilité.
+  - q: Qui voit le coût de revient ?
+    a: Le Propriétaire et le comptable seulement.

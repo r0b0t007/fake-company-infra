@@ -1,0 +1,45 @@
+slug: comptabilite
+number: "12"
+group: pilotage
+title: Comptabilité
+short: Comptabilité
+summary: Le cabinet comptable consulte toutes les pièces et les écritures, et passe les écritures de clôture. Il ne saisit ni vente, ni achat, ni stock.
+roles: [comptable, gestionnaire]
+chart: |
+  flowchart TB
+    subgraph GES["Gestionnaire"]
+      direction TB
+      G1["Chaque mois : factures,<br/>avoirs, encaissements"]
+    end
+    subgraph PRO["Propriétaire"]
+      direction TB
+      P1["Factures fournisseurs,<br/>frais d’importation"]
+    end
+    subgraph CPT["Comptable"]
+      direction TB
+      K1["Consulter les pièces<br/>(lecture seule)"] --> K2["Grand livre,<br/>balance, TVA"]
+      K2 --> K3["Écritures de clôture,<br/>OD"]
+    end
+    G1 --> K1
+    P1 --> K1
+    style GES fill:#e0f0ec,stroke:#3f8f7e
+    style PRO fill:#fde3e6,stroke:#f15d69
+    style CPT fill:#ece6f6,stroke:#7a5cc0
+steps:
+  - id: "01"
+    role: comptable
+    title: Consulter une facture
+    text: "Lecture seule : pas de menu Créer, pas d’annulation. Le comptable voit aussi les coûts et les marges."
+    do:
+      - open: {doctype: Sales Invoice, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1}}
+  - id: "02"
+    role: comptable
+    title: Le grand livre d’une pièce
+    text: "Sur la facture, <strong>Vue → Grand livre</strong> : débit du client, crédit des ventes et, quand la facture en a, de la TVA collectée."
+    do:
+      - click: {text: "Vue", alt: "View"}
+      - click: {text: "Grand livre", alt: "Ledger"}
+      - wait: 1500
+checks:
+  - when: Le comptable ouvre une vente ou un achat.
+    then: Lecture seule ; il ne peut ni créer ni annuler.

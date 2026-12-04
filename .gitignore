@@ -1,3 +1,6 @@
 __pycache__/
 .ruff_cache/
 .env
+
+# User guide media, written by scripts/docs-record.sh (CHW-113)
+docs-sites/*/media/

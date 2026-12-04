@@ -40,6 +40,8 @@ services:
       SHELL: /bin/bash
       DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-dev-root}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      # Local test password of the docs.localhost demo users (dev/docs-site.sh, CHW-113).
+      DOCS_DEMO_PASSWORD: Demo-0mGl7OYTI-sV
     depends_on:
       mariadb:
         condition: service_healthy

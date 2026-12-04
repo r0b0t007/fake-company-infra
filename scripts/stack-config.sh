@@ -6,6 +6,8 @@
 # mariadb-secrets and redis overrides, then either
 #   - stack.<role>.domain empty: compose.noproxy.yaml, frontend published on stack.<role>.http_bind only;
 #   - stack.<role>.domain set:   compose.https.yaml, Traefik with Let's Encrypt on 80 and 443.
+# With stack.<role>.docs_domain (needs a domain): scripts/compose/docs.yaml, the documentation site
+# served from /opt/erp/<tenant>/docs on that domain (CHW-113, published by scripts/docs-publish.sh).
 #
 # The output holds no secret. The MariaDB root password is read by the db container from
 # /opt/erp/<tenant>/secrets/db_root_password on the server, which scripts/deploy.sh writes.
@@ -38,6 +40,8 @@ site="$(get ".stack.$role.site")"
 http_bind="$(get ".stack.$role.http_bind")"
 domain="$(get ".stack.$role.domain")"
 le_email="$(get ".stack.$role.letsencrypt_email")"
+docs_domain="$(get ".stack.$role.docs_domain")"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 [[ "$image" =~ ^ghcr\.io/[a-z0-9-]+/[a-z0-9._-]+$ ]] || { echo "bad stack.image: $image" >&2; exit 1; }
 [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "bad stack.project: $project" >&2; exit 1; }
@@ -86,6 +90,16 @@ else
 		{ echo "stack.$role.letsencrypt_email is required with a domain" >&2; exit 1; }
 	files+=(-f overrides/compose.https.yaml)
 	vars+=("SITES_RULE=Host(\`$domain\`)" "LETSENCRYPT_EMAIL=$le_email")
+fi
+if [[ -n "$docs_domain" ]]; then
+	[[ -n "$domain" ]] || { echo "stack.$role.docs_domain needs stack.$role.domain (Traefik)" >&2; exit 1; }
+	[[ "$docs_domain" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ && "$docs_domain" != "$domain" ]] ||
+		{ echo "bad stack.$role.docs_domain: $docs_domain" >&2; exit 1; }
+	docs_file="$here/compose/docs.yaml"
+	# docker compose on Windows needs a Windows path for a file outside frappe_docker.
+	command -v cygpath >/dev/null && docs_file="$(cygpath -m "$docs_file")"
+	files+=(-f "$docs_file")
+	vars+=("DOCS_RULE=Host(\`$docs_domain\`)" "DOCS_ROOT=/opt/erp/$tenant/docs")
 fi
 
 cd "$fd"

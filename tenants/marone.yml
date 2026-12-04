@@ -73,6 +73,8 @@ stack:
     # (Squarespace); the apex and www stay on the client's online shop.
     domain: erp-test.maroneprofessional.com
     letsencrypt_email: info@maroneprofessional.com
+    # User guide (CHW-113), on this server until prod is chosen: A record docs -> this server.
+    docs_domain: docs.maroneprofessional.com
   prod:
     tag: prod
     site: erp.maroneprofessional.com

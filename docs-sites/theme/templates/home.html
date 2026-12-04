@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "macros.html" import role_chip, mermaid %}
+{% block title %}{{ site.home.title }}{% endblock %}
+{% block main %}
+<section class="hero">
+  <p class="kicker">{{ site.home.label }}</p>
+  <h1>{{ site.home.title }}</h1>
+  <span class="rule" aria-hidden="true"></span>
+  <p class="lead">{{ site.home.intro | safe }}</p>
+  <p class="hero-actions">
+    <a class="button" href="{{ site.brand.app_url }}">Ouvrir {{ site.brand.product }}</a>
+    <a class="button button-quiet" href="#flux">Voir les flux</a>
+  </p>
+</section>
+
+<section class="block">
+  <h2>Se connecter</h2>
+  <ol class="howto">
+    {% for line in site.home.login %}<li>{{ line | safe }}</li>{% endfor %}
+  </ol>
+</section>
+
+<section class="block">
+  <h2>L’organigramme</h2>
+  <p>{{ site.home.org_intro | safe }}</p>
+  {{ mermaid(site.home.org_chart) }}
+  <div class="role-grid">
+    {% for key, role in roles.items() %}
+    <article class="role-card" style="--chip: {{ role.color }}">
+      <h3>{{ role.label }}</h3>
+      <p>{{ role.does }}</p>
+      <p class="muted">Flux : {% for f in flows if key in f.roles %}<a href="flux/{{ f.slug }}/">{{ f.short | default(f.title) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="block" id="flux">
+  <h2>Les flux, du devis à la comptabilité</h2>
+  <p>{{ site.home.flows_intro | safe }}</p>
+  {{ mermaid(site.home.chain_chart) }}
+  {% for group in site.nav_groups %}
+  <h3 class="group-title">{{ group.title }}</h3>
+  <div class="flow-grid">
+    {% for f in flows if f.group == group.id %}
+    <a class="flow-card" href="flux/{{ f.slug }}/">
+      <span class="flow-num">{{ f.number }}</span>
+      <strong>{{ f.title }}</strong>
+      <span class="muted">{{ f.summary }}</span>
+      <span class="chips">{% for r in f.roles %}{{ role_chip(roles, r, root) }}{% endfor %}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+
+<section class="block">
+  <h2>Les mots à connaître</h2>
+  <dl class="glossary">
+    {% for term in site.home.glossary %}<div><dt>{{ term.word }}</dt><dd>{{ term.means | safe }}</dd></div>{% endfor %}
+  </dl>
+</section>
+{% endblock %}
+{% block scripts %}{% include "mermaid.html" %}{% endblock %}

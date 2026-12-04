@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% from "macros.html" import role_chip, media_img, video, mermaid %}
+{% block title %}{{ flow.title }}{% endblock %}
+{% block main %}
+<article class="flow">
+  <header class="flow-head">
+    <p class="kicker">Flux {{ flow.number }}</p>
+    <h1>{{ flow.title }}</h1>
+    <span class="rule" aria-hidden="true"></span>
+    <p class="lead">{{ flow.summary }}</p>
+    <p class="chips">{% for r in flow.roles %}{{ role_chip(roles, r, root) }}{% endfor %}</p>
+  </header>
+
+  <nav class="toc" aria-label="Sur cette page">
+    <a href="#organigramme">Organigramme</a>
+    {% if flow.video | default(true) %}<a href="#video">Vidéo</a>{% endif %}
+    <a href="#etapes">Pas à pas</a>
+    {% if flow.checks is defined %}<a href="#controles">Contrôles</a>{% endif %}
+    {% if flow.faq is defined %}<a href="#questions">Questions</a>{% endif %}
+  </nav>
+
+  {% if flow.before is defined %}
+  <aside class="note"><strong>Avant de commencer</strong><ul>{% for b in flow.before %}<li>{{ b | safe }}</li>{% endfor %}</ul></aside>
+  {% endif %}
+
+  <section class="block" id="organigramme">
+    <h2>Organigramme du flux</h2>
+    <p>{{ flow.chart_intro | default("Qui fait quoi, dans l’ordre. Chaque colonne est un rôle ; les losanges sont des contrôles.") | safe }}</p>
+    {{ mermaid(flow.chart) }}
+    {% if flow.documents is defined %}
+    <div class="table-wrap"><table class="docs-table">
+      <thead><tr><th>Document</th><th>Qui le fait</th><th>Ce qu’il change</th></tr></thead>
+      <tbody>
+      {% for d in flow.documents %}<tr><td><strong>{{ d.name }}</strong></td><td>{% for r in d.by %}{{ role_chip(roles, r, root) }}{% endfor %}</td><td>{{ d.effect | safe }}</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+    {% endif %}
+  </section>
+
+  {% if flow.video | default(true) %}
+  <section class="block" id="video">
+    <h2>La vidéo</h2>
+    <p>{{ flow.video_intro | default("Le même flux, filmé sur un site de démonstration avec des données d’exemple fictives.") }}</p>
+    {{ video(missing, root, flow) }}
+  </section>
+  {% endif %}
+
+  <section class="block" id="etapes">
+    <h2>Pas à pas</h2>
+    <ol class="steps">
+      {% for s in flow.steps %}
+      <li class="step" id="etape-{{ s.id }}">
+        <div class="step-text">
+          <p class="step-num">Étape {{ loop.index }}{% if s.get('role') %} · {{ role_chip(roles, s.role, root) }}{% endif %}</p>
+          <h3>{{ s.title }}</h3>
+          {% if s.get('text') %}<p>{{ s.text | safe }}</p>{% endif %}
+          {% if s.get('tip') %}<p class="tip">{{ s.tip | safe }}</p>{% endif %}
+          {% if s.get('warn') %}<p class="warn">{{ s.warn | safe }}</p>{% endif %}
+        </div>
+        {% if s.shot | default(true) %}{{ media_img(missing, root, flow.slug ~ '/' ~ s.id ~ '.png', s.title) }}{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+
+  {% if flow.checks is defined %}
+  <section class="block" id="controles">
+    <h2>Contrôles et validations</h2>
+    <ul class="checks">{% for c in flow.checks %}<li><strong>{{ c.when }}</strong> {{ c.then | safe }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if flow.faq is defined %}
+  <section class="block" id="questions">
+    <h2>Questions fréquentes</h2>
+    {% for q in flow.faq %}<details class="faq"><summary>{{ q.q }}</summary><p>{{ q.a | safe }}</p></details>{% endfor %}
+  </section>
+  {% endif %}
+
+  <nav class="pager" aria-label="Flux voisins">
+    {% if prev_flow %}<a href="../{{ prev_flow.slug }}/"><span class="muted">← Précédent</span>{{ prev_flow.title }}</a>{% else %}<span></span>{% endif %}
+    {% if next_flow %}<a class="next" href="../{{ next_flow.slug }}/"><span class="muted">Suivant →</span>{{ next_flow.title }}</a>{% endif %}
+  </nav>
+</article>
+{% endblock %}
+{% block scripts %}{% include "mermaid.html" %}{% endblock %}

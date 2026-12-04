@@ -1,0 +1,78 @@
+slug: facture
+number: "05"
+group: ventes
+title: Facture client
+short: Facture
+summary: La gestionnaire facture à partir du BL validé. La facture garde un numéro BROUILLON tant qu’elle n’est pas validée, puis reçoit son numéro légal, sans trou.
+roles: [gestionnaire, direction]
+chart: |
+  flowchart TB
+    subgraph GES["Gestionnaire"]
+      direction TB
+      G1["BL validé"] --> G2["Créer → Facture de vente"]
+      G2 --> G3["Vérifier client, prix,<br/>TVA, échéance"]
+      G3 --> G4["Enregistrer :<br/>numéro BROUILLON-"]
+      G4 --> G5{"Tout est juste ?"}
+      G5 -- "oui" --> G6["Valider et confirmer :<br/>numéro légal FA-"]
+      G6 --> G7(["Facture envoyée<br/>au client"])
+      G5 -- "non" --> G8["Corriger le brouillon"]
+      G8 --> G4
+    end
+    subgraph DIR["Direction"]
+      direction TB
+      D1["Prix différent<br/>de la commande ou du BL :<br/>seule la Direction"]
+    end
+    G3 -.-> D1
+    G7 --> K(["Encaissement<br/>(flux suivant)"])
+    style GES fill:#e0f0ec,stroke:#3f8f7e
+    style DIR fill:#fdeadf,stroke:#f79667
+documents:
+  - name: Facture de vente
+    by: [gestionnaire, direction]
+    effect: Crée la créance client et la TVA collectée. Numéro légal continu ; une facture validée ne s’annule pas, elle se corrige par un avoir.
+steps:
+  - id: "01"
+    role: gestionnaire
+    title: "Depuis le BL : Créer → Facture de vente"
+    text: Ouvrez le BL validé, puis <strong>Créer → Facture de vente</strong>.
+    do:
+      - open: {doctype: Delivery Note, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 0, per_billed: ["<", 100]}}
+      - create: "Facture de vente"
+  - id: "02"
+    role: gestionnaire
+    title: La facture est préremplie
+    text: Client, articles, quantités livrées, prix de la commande et TVA sont repris. Vérifiez l’<strong>échéance</strong> (conditions de paiement du client).
+    do:
+      - highlight: items
+  - id: "03"
+    role: gestionnaire
+    title: "Enregistrer : un numéro BROUILLON"
+    text: La facture enregistrée porte un numéro BROUILLON-. Elle n’a pas encore de numéro légal et peut être corrigée ou supprimée.
+    do:
+      - save: true
+  - id: "04"
+    role: gestionnaire
+    title: Valider et confirmer
+    text: <strong>Valider</strong>, puis confirmez. La facture reçoit son numéro légal (FA-AAAA-…). À partir de là, elle ne change plus.
+    warn: "Une facture validée ne s’annule pas : une erreur se corrige par un <a href=\"../retour-avoir/\">avoir</a>."
+    do:
+      - submit: true
+  - id: "05"
+    role: gestionnaire
+    title: Une facture pour plusieurs BL du mois
+    text: "Pour un client facturé au mois, ouvrez une nouvelle facture et utilisez <strong>Obtenir des articles depuis → Bon de livraison</strong> : cochez les BL du mois."
+    do:
+      - goto: /app/sales-invoice/new
+      - link: {name: customer, value: "Pâtisserie Exemple Tétouan"}
+      - click: {text: "Obtenir", alt: "Get Items"}
+      - wait: 800
+checks:
+  - when: Facture d’articles stockés sans BL.
+    then: "Refusée : la facture part toujours d’un BL validé."
+  - when: Prix différent de la commande ou du BL.
+    then: Refusé à la gestionnaire ; la Direction peut valider.
+faq:
+  - q: J’ai validé une facture avec une erreur.
+    a: Faites un avoir sur cette facture (flux <a href="../retour-avoir/">Retour et avoir</a>), puis une nouvelle facture juste.
+  - q: Pourquoi un numéro BROUILLON ?
+    a: La loi demande une numérotation continue des factures. Les brouillons ont leur propre série ; le numéro légal n’est attribué qu’à la validation, donc jamais de trou.

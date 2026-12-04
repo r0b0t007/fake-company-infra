@@ -1,0 +1,68 @@
+slug: retour-avoir
+number: "07"
+group: ventes
+title: Retour client et avoir
+short: Retour et avoir
+summary: La marchandise revient au magasin (bon de retour), puis la gestionnaire fait l’avoir qui annule tout ou partie de la facture.
+roles: [magasinier, gestionnaire]
+chart: |
+  flowchart TB
+    subgraph MAG["Magasinier"]
+      direction TB
+      M1["BL d’origine"] --> M2["Créer → Retour"]
+      M2 --> M3["Quantités rendues,<br/>dépôt de retour"]
+      M3 --> M4["Valider"]
+      M4 --> M5(["Stock revenu"])
+    end
+    subgraph GES["Gestionnaire"]
+      direction TB
+      G1["Créer → Note de crédit<br/>(avoir) depuis le retour"] --> G2["Vérifier quantités et prix"]
+      G2 --> G3["Valider : numéro AV-"]
+      G3 --> G4{"Facture déjà payée ?"}
+      G4 -- "oui" --> G5["Rembourser le client<br/>ou garder en avance"]
+      G4 -- "non" --> G6(["Le solde dû baisse"])
+    end
+    M5 --> G1
+    style MAG fill:#f5ecdc,stroke:#b8893a
+    style GES fill:#e0f0ec,stroke:#3f8f7e
+documents:
+  - name: Bon de retour
+    by: [magasinier, gestionnaire]
+    effect: Remet en stock les articles rendus.
+  - name: Avoir (note de crédit)
+    by: [gestionnaire, direction]
+    effect: Annule tout ou partie de la facture, TVA comprise. Numérotation légale AV-.
+steps:
+  - id: "01"
+    role: magasinier
+    title: "Depuis le BL : Créer → Retour"
+    text: Ouvrez le BL du client, puis <strong>Créer → Retour de Ventes</strong>. Les quantités apparaissent en négatif.
+    do:
+      - open: {doctype: Delivery Note, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 0}}
+      - create: "Retour de Ventes"
+  - id: "02"
+    role: magasinier
+    title: Ne garder que ce qui revient
+    text: "Mettez 0 aux articles qui ne reviennent pas et la quantité rendue (en négatif) aux autres. Enregistrez et validez : le stock revient au dépôt."
+    do:
+      - row: {table: items, index: 1, field: qty, value: "-2"}
+      - highlight: items
+  - id: "03"
+    role: gestionnaire
+    title: "Depuis le retour : Créer → Note de crédit"
+    text: La gestionnaire ouvre le bon de retour validé, puis <strong>Créer → Note de crédit</strong>. L’avoir reprend les quantités rendues et les prix facturés.
+    do:
+      - open: {doctype: Delivery Note, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 1}}
+      - create: "Note de crédit"
+  - id: "04"
+    role: gestionnaire
+    title: Enregistrer, puis Valider
+    text: L’avoir reçoit son numéro AV-. Le solde dû par le client baisse d’autant ; s’il avait déjà payé, l’avoir reste à rembourser ou à imputer.
+    do:
+      - save: true
+checks:
+  - when: Quantité rendue supérieure à la quantité livrée.
+    then: Refusée.
+faq:
+  - q: Un avoir sans retour de marchandise (geste commercial) ?
+    a: Depuis la facture, <strong>Créer → Retour / Note de crédit</strong>, décochez <strong>Mettre à jour le stock</strong>, ajustez les montants. Validation par la Direction si le prix descend sous la liste.
