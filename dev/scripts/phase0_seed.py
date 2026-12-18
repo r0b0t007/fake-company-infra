@@ -37,6 +37,14 @@ CUSTOMER = "Pâtisserie Les Délices (démo)"
 
 WAREHOUSE_NAME = "Dépôt Tétouan"
 
+
+def _unit(uom):
+	"""« Nos » is ERPNext's default unit; a tenant may have renamed it, and Stock Settings follows."""
+	if frappe.db.exists("UOM", uom):
+		return uom
+	return frappe.db.get_single_value("Stock Settings", "stock_uom") or uom
+
+
 # code, name, uom, weight kg per unit, purchase price USD, qty bought, selling price MAD HT, qty sold
 ITEMS = [
 	("DOU-1M", "Douille étoile ouverte 1M inox", "Nos", 0.008, 0.35, 2000, 9.00, 300),
@@ -484,7 +492,7 @@ def configure():
 				"item_code": code,
 				"item_name": name,
 				"item_group": "Articles de pâtisserie",
-				"stock_uom": uom,
+				"stock_uom": _unit(uom),
 				"is_stock_item": 1,
 				"weight_per_unit": weight,
 				"weight_uom": "Kg",
@@ -515,7 +523,7 @@ def configure():
 				"item_code": code,
 				"item_name": name,
 				"item_group": "Frais d'importation",
-				"stock_uom": "Nos",
+				"stock_uom": _unit("Nos"),
 				"is_stock_item": 0,
 				"item_defaults": [{"company": COMPANY, "expense_account": account}],
 			}
@@ -615,7 +623,7 @@ def import_shipment():
 				"conversion_rate": RATE_ORDER,
 				"set_warehouse": warehouse,
 				"items": [
-					{"item_code": code, "qty": qty, "rate": usd, "uom": uom}
+					{"item_code": code, "qty": qty, "rate": usd, "uom": _unit(uom)}
 					for code, _n, uom, _w, usd, qty, _p, _q in ITEMS
 				],
 			}
@@ -806,7 +814,7 @@ def sell():
 				"set_warehouse": warehouse,
 				"selling_price_list": "Standard Selling",
 				"items": [
-					{"item_code": code, "qty": qty_out, "uom": uom, "rate": price}
+					{"item_code": code, "qty": qty_out, "uom": _unit(uom), "rate": price}
 					for code, _n, uom, _w, _u, _qi, price, qty_out in ITEMS
 				],
 			}
