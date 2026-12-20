@@ -3,7 +3,7 @@ number: "07"
 group: ventes
 title: Retour client et avoir
 short: Retour et avoir
-summary: La marchandise revient au magasin (bon de retour), puis la gestionnaire fait l’avoir qui annule tout ou partie de la facture.
+summary: La marchandise revient au magasin (bon de retour), puis la gestionnaire fait l’avoir depuis la facture. L’avoir cite la facture d’origine et ne couvre que ce qui est revenu.
 roles: [magasinier, gestionnaire]
 chart: |
   flowchart TB
@@ -16,7 +16,8 @@ chart: |
     end
     subgraph GES["Gestionnaire"]
       direction TB
-      G1["Créer → Note de crédit<br/>(avoir) depuis le retour"] --> G2["Vérifier quantités et prix"]
+      G0["Facture d’origine"] --> G1["Créer → Retour / Note de crédit"]
+      G1 --> G2["Quantités revenues,<br/>prix de la facture"]
       G2 --> G3["Valider : numéro AV-"]
       G3 --> G4{"Facture déjà payée ?"}
       G4 -- "oui" --> G5["Rembourser le client<br/>ou garder en avance"]
@@ -42,27 +43,53 @@ steps:
       - create: "Retour de Ventes"
   - id: "02"
     role: magasinier
-    title: Ne garder que ce qui revient
-    text: "Mettez 0 aux articles qui ne reviennent pas et la quantité rendue (en négatif) aux autres. Enregistrez et validez : le stock revient au dépôt."
+    title: Ne garder que ce qui revient, puis Valider
+    text: "Mettez la quantité rendue (en négatif) à chaque article qui revient ; supprimez les lignes des articles qui ne reviennent pas (cochez-les, puis Supprimer). Enregistrez et validez : le stock revient au dépôt."
     do:
       - row: {table: items, index: 1, field: qty, value: "-2"}
+      - row: {table: items, index: 2, field: qty, value: "-1"}
       - highlight: items
+      - save: true
+      - submit: true
   - id: "03"
     role: gestionnaire
-    title: "Depuis le retour : Créer → Note de crédit"
-    text: La gestionnaire ouvre le bon de retour validé, puis <strong>Créer → Note de crédit</strong>. L’avoir reprend les quantités rendues et les prix facturés.
+    title: "Depuis la facture : Créer → Retour / Note de crédit"
+    text: La gestionnaire ouvre la <strong>facture d’origine</strong>, puis <strong>Créer → Retour / Note de crédit</strong>. L’avoir cite ainsi la facture et reprend ses prix.
     do:
-      - open: {doctype: Delivery Note, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 1}}
-      - create: "Note de crédit"
+      - open: {doctype: Sales Invoice, filters: {customer: "Pâtisserie Exemple Tétouan", docstatus: 1, is_return: 0}}
+      - create: "Retour / Note de crédit"
   - id: "04"
     role: gestionnaire
+    title: Les quantités revenues
+    text: "Mettez la quantité revenue par le bon de retour (en négatif). Supprimez les lignes des articles qui ne sont pas revenus : une ligne laissée à 0 serait créditée au prix plein. Pour un article en stock, l’avoir ne peut pas dépasser ce qui est revenu."
+    do:
+      - row: {table: items, index: 1, field: qty, value: "-2"}
+      - row: {table: items, index: 2, field: qty, value: "-1"}
+      - highlight: items
+  - id: "05"
+    role: gestionnaire
     title: Enregistrer, puis Valider
-    text: L’avoir reçoit son numéro AV-. Le solde dû par le client baisse d’autant ; s’il avait déjà payé, l’avoir reste à rembourser ou à imputer.
+    text: "À l’enregistrement, un message rappelle que l’avoir a son propre restant dû : fermez-le. Validez : l’avoir reçoit son numéro AV-. Le client doit d’autant moins ; s’il avait déjà payé, l’avoir reste à rembourser ou à imputer."
     do:
       - save: true
+      - wait: 1200
+      - close_dialog: true
+      - submit: true
+      - wait: 1500
+      - close_dialog: true
 checks:
   - when: Quantité rendue supérieure à la quantité livrée.
     then: Refusée.
+  - when: Avoir d’un article en stock avant le bon de retour, ou pour plus que ce qui est revenu.
+    then: "Refusé : faites d’abord le retour de la marchandise depuis le BL."
+  - when: Avoir fait à la main, ou depuis le bon de retour.
+    then: "Refusé : l’avoir se fait depuis la facture, pour citer la facture d’origine."
+  - when: Ligne d’un article en stock laissée à 0 sur l’avoir.
+    then: "Refusée : à 0, elle serait créditée au prix plein. Supprimez-la."
+  - when: Annuler un bon de retour qui a déjà son avoir.
+    then: "Refusé : annulez d’abord l’avoir."
 faq:
-  - q: Un avoir sans retour de marchandise (geste commercial) ?
-    a: Depuis la facture, <strong>Créer → Retour / Note de crédit</strong>, décochez <strong>Mettre à jour le stock</strong>, ajustez les montants. Validation par la Direction si le prix descend sous la liste.
+  - q: Un avoir sans retour de marchandise (remise, article abîmé que le client garde) ?
+    a: Faites l’avoir depuis la facture avec un article hors stock prévu pour les remises (à créer avec le cabinet comptable, un par taux de TVA) à la place des articles en stock. Validation par la Direction si le prix descend sous la liste.
+  - q: Où est « Mettre à jour le stock » ?
+    a: Masqué. Chez MarOne, la marchandise sort par un BL et revient par son bon de retour, jamais par la facture ou l’avoir.
