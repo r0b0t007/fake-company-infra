@@ -8,6 +8,8 @@
 //   MEDIA_DIR     output: <slug>/<step>.png, <slug>.mp4, <slug>.jpg
 //   DEMO_PASSWORD password of the demo users (never printed)
 //   ONLY          optional comma-separated flow slugs
+//   PACE          optional pause multiplier for the videos (default 1.6: slow enough to follow)
+//   SLOWMO        optional delay in ms added to every browser action (default 80)
 // Each step is played as its role's demo user (site.yml demo_users). A failed action is logged and
 // the flow goes on, so one broken selector does not lose the whole video; the summary lists them.
 "use strict";
@@ -25,6 +27,66 @@ const PASSWORD = process.env.DEMO_PASSWORD;
 const VIEW = { width: 1280, height: 800 };
 const RUN = new Date().toISOString().slice(2, 16).replace(/[-T:]/g, "").slice(0, 10); // yymmddHHMM
 const problems = [];
+const PACE = +(process.env.PACE || 1.6);
+const SLOWMO = +(process.env.SLOWMO || 80);
+const pause = (page, ms) => page.waitForTimeout(ms * PACE);
+
+// ---- visible cursor -----------------------------------------------------------------------
+// Headless videos show no pointer: an arrow follows the mouse and each click leaves a ripple.
+// Hidden until the mouse first moves, and for the screenshots.
+const CURSOR_SCRIPT = `(() => {
+  const install = () => {
+    if (document.getElementById("guide-cursor") || !document.body) return;
+    const c = document.createElement("div");
+    c.id = "guide-cursor";
+    c.style.cssText = "position:fixed;left:0;top:0;width:26px;height:26px;z-index:2147483647;pointer-events:none;" +
+      "transform:translate(-3px,-2px);opacity:0;transition:opacity .2s";
+    c.innerHTML = '<svg width="26" height="26" viewBox="0 0 26 26"><path d="M3 2 L3 21 L8 16.5 L11.5 24 L15 22.5 L11.6 15.2 L18 15.2 Z" ' +
+      'fill="#2a1b1c" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    document.body.appendChild(c);
+    window.addEventListener("mousemove", (e) => {
+      if (window.__guideCursorHidden) return;
+      c.style.left = e.clientX + "px"; c.style.top = e.clientY + "px"; c.style.opacity = "1";
+    }, true);
+    window.addEventListener("mousedown", (e) => {
+      if (window.__guideCursorHidden) return;
+      const r = document.createElement("div");
+      r.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;border-radius:50%;" +
+        "left:" + e.clientX + "px;top:" + e.clientY + "px;width:14px;height:14px;margin:-7px 0 0 -7px;" +
+        "background:rgba(241,93,105,.35);border:2px solid #f15d69;transition:all .55s ease-out";
+      document.body.appendChild(r);
+      requestAnimationFrame(() => { r.style.width = r.style.height = "54px"; r.style.margin = "-27px 0 0 -27px"; r.style.opacity = "0"; });
+      setTimeout(() => r.remove(), 700);
+    }, true);
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", install); else install();
+})();`;
+
+async function showCursor(page, shown) {
+  await page.evaluate((v) => {
+    window.__guideCursorHidden = !v;
+    const c = document.getElementById("guide-cursor");
+    if (c) c.style.visibility = v ? "visible" : "hidden";
+  }, shown).catch(() => {});
+}
+
+// Move the mouse to an element the way a person would, so the video shows where it goes.
+async function glide(page, locator) {
+  try {
+    await locator.scrollIntoViewIfNeeded({ timeout: 3000 });
+    const box = await locator.boundingBox();
+    if (!box) return;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 22 });
+    await pause(page, 220);
+  } catch {
+    // nothing to point at: the action goes on without the glide
+  }
+}
+
+async function glideClick(page, locator) {
+  await glide(page, locator);
+  await locator.click();
+}
 
 const site = DATA.site;
 const brand = site.brand;
@@ -101,7 +163,7 @@ function control(name) {
 }
 
 async function typeInto(page, locator, value) {
-  await locator.click();
+  await glideClick(page, locator);
   await locator.fill("");
   await locator.pressSequentially(String(value), { delay: 45 });
 }
@@ -119,7 +181,7 @@ async function setLink(page, scope, name, value, pick) {
     try {
       await option.waitFor({ state: "visible", timeout: 6000 });
       await page.waitForTimeout(250);
-      await option.click();
+      await glideClick(page, option);
     } catch {
       await input.evaluate((e) => e.blur());
     }
@@ -152,7 +214,7 @@ async function gridRow(page, spec) {
   if (!(await table.isVisible().catch(() => false))) return gridRowByModel(page, spec);
   await table.scrollIntoViewIfNeeded();
   if (spec.add) {
-    await table.locator(".grid-add-row").first().click();
+    await glideClick(page, table.locator(".grid-add-row").first());
     await page.waitForTimeout(400);
   }
   const rows = table.locator(".grid-body .grid-row");
@@ -160,7 +222,7 @@ async function gridRow(page, spec) {
   const idx = spec.index === "last" || spec.add ? count : spec.index || 1;
   const row = table.locator(`.grid-body .grid-row[data-idx="${idx}"]`);
   try {
-    await row.locator(`.grid-static-col[data-fieldname="${spec.field}"]`).click();
+    await glideClick(page, row.locator(`.grid-static-col[data-fieldname="${spec.field}"]`));
     const input = row.locator(`${control(spec.field)} input`).first();
     await input.waitFor({ state: "visible", timeout: 5000 });
     await typeInto(page, input, spec.value);
@@ -180,19 +242,21 @@ async function clickText(page, spec) {
   const texts = [spec.text, spec.alt].filter(Boolean);
   for (const t of texts) {
     const el = page.locator(`button:visible, a:visible, .dropdown-item:visible, .btn:visible`).filter({ hasText: t }).first();
-    if (await el.count()) { await el.click(); await settle(page, 500); return; }
+    if (await el.count()) { await glideClick(page, el); await settle(page, 500); return; }
   }
   throw new Error(`no button or link "${texts.join('" / "')}"`);
 }
 
 async function clickPrimary(page) {
   const btn = page.locator(".page-head:visible .primary-action:visible, .page-actions .btn-primary:visible").first();
-  await btn.click();
+  await glideClick(page, btn);
 }
 
 async function save(page) {
   const saved = () => page.waitForFunction(() => window.cur_frm && !cur_frm.is_dirty() && !cur_frm.is_new(), null, { timeout: 6000 }).then(() => true, () => false);
-  await page.keyboard.press("Control+s");
+  const button = page.locator(".page-head:visible .primary-action:visible").first();
+  if (await button.count()) await glideClick(page, button).catch(() => page.keyboard.press("Control+s"));
+  else await page.keyboard.press("Control+s");
   if (!(await saved())) {
     // No focus for the shortcut: the Save button, as a user would.
     await page.locator(".page-head:visible .primary-action:visible").first().click().catch(() => {});
@@ -209,7 +273,7 @@ async function submit(page, spec) {
   await clickPrimary(page);
   const confirm = page.locator(".modal.show").getByRole("button", { name: /^\s*(Oui|Yes)\s*$/ }).last();
   // The confirmation comes after a server check: it can take a while.
-  try { await confirm.waitFor({ state: "visible", timeout: 20000 }); await page.waitForTimeout(500); await confirm.click(); } catch {}
+  try { await confirm.waitFor({ state: "visible", timeout: 20000 }); await page.waitForTimeout(500); await glideClick(page, confirm); } catch {}
   if (expectError) {
     await page.locator(".modal.show .msgprint, .modal.show .modal-body").first().waitFor({ state: "visible", timeout: 15000 });
     await settle(page, 900);
@@ -221,12 +285,12 @@ async function submit(page, spec) {
 
 async function createNext(page, label) {
   const group = page.locator(".page-actions .inner-group-button, .page-actions .btn-group").filter({ hasText: /Créer|Create/ }).first();
-  await group.locator("button").first().click();
+  await glideClick(page, group.locator("button").first());
   await page.waitForTimeout(400);
   const item = page.locator(":is(.dropdown-menu.show, [role=menu]) :is(.dropdown-item, a, button, [role=menuitem])").filter({ hasText: label }).first();
   await item.waitFor({ state: "visible", timeout: 8000 });
   await page.waitForTimeout(300);
-  await item.click();
+  await glideClick(page, item);
   await settle(page, 1500);
 }
 
@@ -266,6 +330,8 @@ async function highlight(page, target) {
     el.style.borderRadius = "10px";
   }, sel);
   await page.waitForTimeout(900);
+  // point at it too
+  await glide(page, page.locator(sel).first());
 }
 
 async function showFile(page, spec) {
@@ -358,7 +424,7 @@ async function act(page, action) {
     case "import_upload": return importUpload(page, spec);
     case "import_start": return importStart(page);
     case "click": return clickText(page, typeof spec === "string" ? { text: spec } : spec);
-    case "tab": await page.locator(".form-tabs .nav-link").filter({ hasText: spec }).first().click(); return settle(page, 700);
+    case "tab": await glideClick(page, page.locator(".form-tabs .nav-link:visible").filter({ hasText: spec }).first()); return settle(page, 700);
     case "scroll": { const el = page.locator(`.layout-main-section ${control(spec)}`).first(); if (await el.isVisible().catch(() => false)) await el.scrollIntoViewIfNeeded(); return page.waitForTimeout(600); }
     case "highlight": return highlight(page, spec);
     case "wait": return page.waitForTimeout(+spec);
@@ -374,12 +440,13 @@ async function act(page, action) {
 async function recordFlow(browser, flow) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "guide-"));
   const ctx = await browser.newContext({ viewport: VIEW, locale: "fr-FR", timezoneId: "Africa/Casablanca", recordVideo: { dir: tmp, size: VIEW } });
+  await ctx.addInitScript(CURSOR_SCRIPT);
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   fs.mkdirSync(path.join(MEDIA, flow.slug), { recursive: true });
 
   await page.setContent(card("intro", flow));
-  await page.waitForTimeout(2600);
+  await pause(page, 2600);
 
   let role = null;
   for (const [i, step] of flow.steps.entries()) {
@@ -391,24 +458,27 @@ async function recordFlow(browser, flow) {
         await page.goto(BASE + "/app", { waitUntil: "domcontentloaded" });
         await settle(page, 800);
         await caption(page, `Connecté en tant que ${site.roles[role].label}`, "Rôle");
-        await page.waitForTimeout(1600);
+        await pause(page, 1600);
       }
       await caption(page, label, site.roles[step.role || role]?.label);
       for (const action of step.do || []) {
         try {
           await act(page, action);
           await caption(page, label, site.roles[step.role || role]?.label);
+          await pause(page, 450);
         } catch (e) {
           problems.push(`${flow.slug} step ${step.id} ${Object.keys(action)[0]}: ${e.message.split("\n")[0]}`);
         }
       }
-      await page.waitForTimeout(700);
+      await pause(page, 700);
       if (step.shot !== false) {
         await hideCaption(page, true);
+        await showCursor(page, false);
         await page.screenshot({ path: path.join(MEDIA, flow.slug, `${step.id}.png`) });
+        await showCursor(page, true);
         await hideCaption(page, false);
       }
-      await page.waitForTimeout(1800);
+      await pause(page, 1800);
       if (await page.locator(".modal.show").count()) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); }
     } catch (e) {
       problems.push(`${flow.slug} step ${step.id}: ${e.message.split("\n")[0]}`);
@@ -416,7 +486,7 @@ async function recordFlow(browser, flow) {
   }
 
   await page.setContent(card("outro", flow));
-  await page.waitForTimeout(2200);
+  await pause(page, 2200);
   const video = page.video();
   await ctx.close();
   const webm = await video.path();
@@ -430,7 +500,7 @@ async function recordFlow(browser, flow) {
 
 (async () => {
   if (!PASSWORD) throw new Error("DEMO_PASSWORD is not set");
-  const browser = await pw.chromium.launch({ executablePath: process.env.CHROME, headless: true });
+  const browser = await pw.chromium.launch({ executablePath: process.env.CHROME, headless: true, slowMo: SLOWMO });
   for (const flow of DATA.flows) {
     if (ONLY.length && !ONLY.includes(flow.slug)) continue;
     await recordFlow(browser, flow);

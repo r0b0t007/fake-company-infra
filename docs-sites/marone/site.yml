@@ -1,7 +1,7 @@
 # User guide of Marone Professional (CHW-113). Brand values from the Marone brand kit
 # (01-Brand-kit: brand book and tokens.json). The product is called by its own name, never by the
 # name of the software it is built on.
-updated: 3 décembre 2026
+updated: 20 décembre 2026
 
 brand:
   company: Marone Professional
@@ -149,7 +149,7 @@ home:
       end
       K["Comptabilité"]
       PR --> S --> Q
-      DN -. "retour et avoir" .-> S
+      DN -. "retour, puis avoir sur la facture" .-> S
       PI --> K
       PE --> K
       style ACH fill:#fdf8f4,stroke:#e2cfc6
@@ -242,6 +242,11 @@ roles_page:
       direction: Oui
       gestionnaire: Oui
       comptable: Lecture
+    - what: Relevé de compte client
+      proprietaire: Oui
+      direction: Oui
+      gestionnaire: Oui
+      comptable: Oui
     - what: Encaissement
       proprietaire: Oui
       direction: Oui
@@ -282,5 +287,7 @@ roles_page:
       then: Une facture fournisseur reprend le prix de la commande ; seul le Propriétaire peut le changer. Côté ventes, seule la Direction peut facturer à un autre prix que la commande ou le BL.
     - when: Réception sans commande.
       then: "Le magasinier et la Direction ne peuvent réceptionner que des marchandises commandées : la ligne doit venir d’une commande fournisseur."
+    - when: Avoir d’un article en stock.
+      then: "Il se fait depuis la facture (Retour / Note de crédit), une fois la marchandise revenue par un bon de retour validé, et ne couvre que ce qui est revenu. Fait à la main ou depuis le bon de retour, il est refusé. Une remise ou une marchandise gardée par le client passe par un article hors stock."
     - when: Stock d’ouverture.
       then: Saisir un stock pour un article qui n’a jamais eu de mouvement est réservé au Propriétaire, qui connaît le coût.

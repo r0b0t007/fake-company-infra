@@ -59,12 +59,12 @@ steps:
       - submit: true
   - id: "05"
     role: gestionnaire
-    title: Une facture pour plusieurs BL du mois
-    text: "Pour un client facturé au mois, ouvrez une nouvelle facture et utilisez <strong>Obtenir des articles depuis → Bon de livraison</strong> : cochez les BL du mois."
+    title: Un client facturé à la semaine ou au mois
+    text: "Sur la fiche client, <strong>Mode de facturation</strong> : « À la livraison » (par défaut) ou « Périodique ». Pour un client périodique, <strong>Facturer les BL</strong> fait une facture brouillon avec tous ses BL validés pas encore facturés ; le menu de la liste des factures, <strong>Facturer les BL des clients périodiques</strong>, le fait pour tous ces clients à la fois. Chaque brouillon est relu puis validé."
     do:
-      - goto: /app/sales-invoice/new
-      - link: {name: customer, value: "Pâtisserie Exemple Tétouan"}
-      - click: {text: "Obtenir", alt: "Get Items"}
+      - open: {doctype: Customer, filters: {customer_name: "Pâtisserie Exemple Tétouan"}}
+      - tab: "Détails"
+      - highlight: mode_facturation
       - wait: 800
 checks:
   - when: Facture d’articles stockés sans BL.
@@ -73,6 +73,6 @@ checks:
     then: Refusé à la gestionnaire ; la Direction peut valider.
 faq:
   - q: J’ai validé une facture avec une erreur.
-    a: Faites un avoir sur cette facture (flux <a href="../retour-avoir/">Retour et avoir</a>), puis une nouvelle facture juste.
+    a: Faites un avoir depuis cette facture (flux <a href="../retour-avoir/">Retour et avoir</a>), puis une nouvelle facture juste. Pour un article en stock, la marchandise revient d’abord par un bon de retour.
   - q: Pourquoi un numéro BROUILLON ?
     a: La loi demande une numérotation continue des factures. Les brouillons ont leur propre série ; le numéro légal n’est attribué qu’à la validation, donc jamais de trou.

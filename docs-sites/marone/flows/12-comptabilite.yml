@@ -40,6 +40,21 @@ steps:
       - click: {text: "Vue", alt: "View"}
       - click: {text: "Grand livre", alt: "Ledger"}
       - wait: 1500
+  - id: "03"
+    role: comptable
+    title: Le relevé de compte d’un client
+    text: "Sur la fiche client, <strong>Relevé de compte</strong> : choisissez la période, le PDF s’ouvre avec le solde d’ouverture, les factures, avoirs et paiements, le solde final et l’ancienneté de ce qui reste dû. La Direction et la gestionnaire l’obtiennent aussi, sans accès au grand livre lui-même."
+    do:
+      - open: {doctype: Customer, filters: {customer_name: "Pâtisserie Exemple Tétouan"}}
+      - click: {text: "Relevé de compte"}
+      - wait: 1500
+  - id: "04"
+    role: comptable
+    title: Le recouvrement, mois par mois
+    text: "Le rapport <strong>Recouvrement clients</strong> (Customer Collection By Month) montre ce que chaque client doit, réparti par mois. Ouvert aussi à la Direction et à la gestionnaire."
+    do:
+      - report: {name: "Customer Collection By Month"}
+      - wait: 1500
 checks:
   - when: Le comptable ouvre une vente ou un achat.
     then: Lecture seule ; il ne peut ni créer ni annuler.
