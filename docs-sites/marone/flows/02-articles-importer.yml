@@ -68,7 +68,7 @@ steps:
   - id: "04"
     role: direction
     title: Déposer le fichier, lire l’aperçu
-    text: "Dans <strong>Télécharger le fichier</strong>, glissez le fichier dans la zone (ou cliquez pour le choisir). <strong>Suivant</strong> : l’étape <strong>Aperçu</strong> montre les lignes, l’étape <strong>Fix issues</strong> signale les valeurs refusées (groupe inconnu, unité mal écrite…). Corrigez le fichier et déposez-le à nouveau tant qu’il reste des erreurs."
+    text: "Dans <strong>Télécharger le fichier</strong>, glissez le fichier dans la zone (ou cliquez pour le choisir). <strong>Suivant</strong> : l’étape <strong>Aperçu</strong> montre les lignes, l’étape <strong>Corriger</strong> signale les valeurs refusées (groupe inconnu, unité mal écrite…). Corrigez le fichier et déposez-le à nouveau tant qu’il reste des erreurs."
     do:
       - open: {doctype: Data Import, filters: {reference_doctype: Item, status: Pending}}
       - import_upload: {path: "articles-exemple.csv"}
