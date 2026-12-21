@@ -1,0 +1,94 @@
+slug: facturer-bl
+number: "05b"
+group: ventes
+title: Facturer plusieurs BL en une facture
+short: Plusieurs BL
+summary: "Un client facturé à la semaine ou au mois reçoit une seule facture pour tous ses BL de la période. La gestionnaire la prépare en un clic depuis la fiche du client, la vérifie, puis la valide."
+roles: [gestionnaire, direction]
+chart: |
+  flowchart TB
+    subgraph MAG["Magasinier"]
+      direction TB
+      M1["BL validés<br/>au fil des livraisons"]
+    end
+    subgraph GES["Gestionnaire"]
+      direction TB
+      G1["Fiche client :<br/>Facturer les BL"] --> G2["Une facture BROUILLON<br/>avec tous les BL<br/>pas encore facturés"]
+      G2 --> G3{"Tout est juste ?"}
+      G3 -- "oui" --> G4["Valider :<br/>numéro légal FA-"]
+      G3 -- "non" --> G5["Corriger le brouillon"]
+      G5 --> G3
+      G6["Liste des factures :<br/>tous les clients périodiques<br/>en une fois"] --> G2
+    end
+    M1 --> G1
+    G4 --> K(["Encaissement"])
+    style MAG fill:#e6eef8,stroke:#4a78b5
+    style GES fill:#e0f0ec,stroke:#3f8f7e
+documents:
+  - name: Facture de vente
+    by: [gestionnaire, direction]
+    effect: "Une facture pour plusieurs BL : les lignes de chaque BL, leurs frais fixes additionnés (transport…), la liste des BL et de leurs dates dans les remarques. Rien n’est comptabilisé avant la validation."
+steps:
+  - id: "01"
+    role: gestionnaire
+    title: Un client facturé à la semaine
+    text: "Sur la fiche client, onglet <strong>Détails</strong> : <strong>Mode de facturation</strong> « Périodique » et la <strong>période</strong> (hebdomadaire ou mensuelle). Ses BL ne sont pas facturés un par un : ils s’accumulent jusqu’à la facture de la période."
+    do:
+      - open: {doctype: Customer, filters: {customer_name: "Boulangerie Exemple Martil"}}
+      - tab: "Détails"
+      - highlight: mode_facturation
+      - wait: 800
+  - id: "02"
+    role: gestionnaire
+    title: Ses BL pas encore facturés
+    text: "La liste des bons de livraison, filtrée sur le client et l’état <strong>À facturer</strong> : trois livraisons de la semaine attendent leur facture."
+    do:
+      - list: {doctype: Delivery Note, filters: {customer: "Boulangerie Exemple Martil", status: "To Bill"}}
+      - wait: 1200
+  - id: "03"
+    role: gestionnaire
+    title: "Facturer les BL : une seule facture"
+    text: "Sur la fiche client, <strong>Facturer les BL</strong>. Indiquez jusqu’à quelle date prendre les BL et la date de la facture (aujourd’hui par défaut), puis <strong>Créer la facture</strong>. La facture s’ouvre en brouillon, avec les lignes de tous les BL."
+    do:
+      - open: {doctype: Customer, filters: {customer_name: "Boulangerie Exemple Martil"}}
+      - click: {text: "Facturer les BL"}
+      - wait: 1500
+      - click: {text: "Créer la facture"}
+      - wait: 2500
+  - id: "04"
+    role: gestionnaire
+    title: Vérifier le brouillon
+    text: "Chaque ligne garde son BL d’origine, les quantités livrées et les prix de la commande. Les <strong>remarques</strong> de la facture (onglet Plus d’info) listent les BL avec leur date. Un BL déjà pris dans un autre brouillon est laissé de côté et signalé : relancer l’action ne facture rien deux fois."
+    do:
+      - highlight: items
+      - wait: 1500
+  - id: "05"
+    role: gestionnaire
+    title: Valider et confirmer
+    text: "<strong>Valider</strong>, puis confirmez : la facture reçoit son numéro légal et les trois BL passent à « Facturé »."
+    do:
+      - submit: true
+  - id: "06"
+    role: gestionnaire
+    title: Tous les clients périodiques d’un coup
+    text: "Dans la liste des factures, menu <strong>⋯ → Facturer les BL des clients périodiques</strong> : un brouillon par client en facturation périodique (tous, ou seulement ceux de la semaine ou du mois). Le calcul tourne en arrière-plan ; le résultat s’affiche à l’écran avec un lien vers chaque brouillon, à vérifier et valider un par un."
+    do:
+      - list: {doctype: Sales Invoice}
+      - menu: "Facturer les BL des clients périodiques"
+      - wait: 1500
+checks:
+  - when: "Un client « Périodique » sans période."
+    then: "Refusé : choisissez « Hebdomadaire » ou « Mensuelle » sur la fiche client."
+  - when: "Facture faite à la main depuis un seul BL d’un client périodique."
+    then: "Permise, avec un avertissement qui nomme ses autres BL pas encore facturés."
+  - when: "Un BL déjà sur une facture en brouillon."
+    then: "Laissé de côté et signalé : il n’est jamais facturé deux fois."
+  - when: "Deux BL qui ne peuvent pas aller sur la même facture (devise, taxes, remise fixe…)."
+    then: "Une facture chacun ; tous restent en brouillon pour vérification."
+faq:
+  - q: Un client est passé en facturation périodique en cours de mois.
+    a: "Ses BL déjà facturés restent facturés. Les autres seront sur la prochaine facture de la période."
+  - q: Un retour de marchandise avant la facture de la période ?
+    a: "Il réduit la quantité facturée : la facture ne compte que ce qui est resté chez le client. Un retour après la facture se règle par un <a href=\"../retour-avoir/\">avoir</a>."
+  - q: Puis-je encore facturer un BL tout seul ?
+    a: "Oui, depuis le BL : <strong>Créer → Facture de vente</strong>, comme pour un client facturé à la livraison (flux <a href=\"../facture/\">Facture client</a>)."

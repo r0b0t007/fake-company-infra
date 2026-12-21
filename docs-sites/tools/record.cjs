@@ -348,6 +348,37 @@ async function showFile(page, spec) {
   await page.waitForTimeout(600);
 }
 
+// The « ⋯ » menu of a form or a list, then one of its items.
+async function pageMenu(page, label) {
+  await glideClick(page, page.locator(".page-actions:visible .menu-btn-group > button:visible").first());
+  await page.waitForTimeout(400);
+  // Frappe 16 draws the open menu as its own element at the end of the page (.es-menu)
+  const item = page.locator(".es-menu__item:visible, .dropdown-menu.show .dropdown-item:visible").filter({ hasText: label }).first();
+  await item.waitFor({ state: "visible", timeout: 8000 });
+  await page.waitForTimeout(300);
+  await glideClick(page, item);
+  await settle(page, 1000);
+}
+
+// A button that opens a PDF in a new tab (a statement): the video stays on one page, so the PDF
+// is shown over the desk in a frame of the same site (the session cookie goes with it), with the
+// cursor and the caption still on top. The next step loads the desk again (see ensureDesk).
+async function popupPdf(page, spec) {
+  const [popup] = await Promise.all([page.context().waitForEvent("page", { timeout: 20000 }), clickText(page, spec)]);
+  await popup.waitForLoadState("commit").catch(() => {});
+  const url = popup.url();
+  await popup.close();
+  await page.evaluate((u) => {
+    document.querySelectorAll(".modal, .modal-backdrop").forEach((el) => el.remove());
+    const frame = document.createElement("iframe");
+    frame.src = u;
+    frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:99990;background:#525659";
+    document.body.appendChild(frame);
+    window.__guidePicture = true;
+  }, url);
+  await page.waitForTimeout(spec.wait || 3500);
+}
+
 async function attach(page, spec) {
   const file = path.join(DATA.site_dir, "demo", spec.path);
   await page.locator(`.layout-main-section ${control(spec.name)} button`).first().click();
@@ -431,6 +462,8 @@ async function act(page, action) {
     case "wait_text": return page.locator(`text=/${spec.text}|${spec.alt || spec.text}/`).first().waitFor({ timeout: spec.timeout || 20000 });
     case "close_dialog": await page.keyboard.press("Escape"); return page.waitForTimeout(400);
     case "show_file": return showFile(page, spec);
+    case "menu": return pageMenu(page, spec);
+    case "popup_pdf": return popupPdf(page, typeof spec === "string" ? { text: spec } : spec);
     case "attach": return attach(page, spec);
     default: throw new Error(`unknown action ${kind}`);
   }
