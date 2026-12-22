@@ -394,7 +394,12 @@ def open_delivery():
 	return _submit(make_delivery_note(so.name))
 
 
-step("open_dn", open_delivery)
+open_dn = step("open_dn", open_delivery)
+if open_dn.per_billed >= 100:  # invoiced by an earlier recording of « Facture »: a new BL for the next one
+	open_dn = open_delivery()
+	done["open_dn"] = [open_dn.doctype, open_dn.name]
+	frappe.db.set_default(STATE, json.dumps(done))
+	frappe.db.commit()
 
 
 def transfer():
