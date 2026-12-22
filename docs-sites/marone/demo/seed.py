@@ -394,7 +394,12 @@ def open_delivery():
 	return _submit(make_delivery_note(so.name))
 
 
-step("open_dn", open_delivery)
+open_dn = step("open_dn", open_delivery)
+if open_dn.per_billed >= 100:  # invoiced by an earlier recording of « Facture »: a new BL for the next one
+	open_dn = open_delivery()
+	done["open_dn"] = [open_dn.doctype, open_dn.name]
+	frappe.db.set_default(STATE, json.dumps(done))
+	frappe.db.commit()
 
 
 def transfer():
@@ -461,6 +466,107 @@ if big.docstatus != 0:  # submitted by an earlier recording: a new draft for the
 	big = big_order()
 	done["big_order_draft"] = [big.doctype, big.name]
 	frappe.db.set_default(STATE, json.dumps(done))
+
+# A client billed once a week (flow « Facturer plusieurs BL »): three delivered orders not invoiced
+# yet. The recording invoices them, so each run tops them up to three and drops the draft invoices
+# an earlier recording left.
+weekly = ensure(
+	"Customer",
+	"Boulangerie Exemple Martil",
+	{
+		"customer_name": "Boulangerie Exemple Martil",
+		"customer_group": frappe.db.get_value("Customer Group", {"is_group": 0}, "name"),
+		"territory": frappe.db.get_value("Territory", {"is_group": 0}, "name"),
+		"customer_type": "Company",
+		"default_price_list": SELLING,
+	},
+)
+if weekly.get("mode_facturation") != "Périodique":
+	weekly.mode_facturation = "Périodique"
+	weekly.periode_facturation = "Hebdomadaire"
+	weekly.save(ignore_permissions=True)
+
+for name in frappe.get_all("Sales Invoice", filters={"customer": weekly.name, "docstatus": 0}, pluck="name"):
+	frappe.delete_doc("Sales Invoice", name, ignore_permissions=True, force=True)
+
+
+VAT_TEMPLATE = frappe.db.get_value(
+	"Sales Taxes and Charges Template", {"company": COMPANY, "is_default": 1, "disabled": 0}, "name"
+)
+
+
+def weekly_delivery(days, qty_red, qty_or):
+	from erpnext.controllers.accounts_controller import get_taxes_and_charges
+
+	when = add_days(nowdate(), days)
+	so = _submit(
+		frappe.get_doc(
+			{
+				"doctype": "Sales Order",
+				"company": COMPANY,
+				"customer": weekly.name,
+				"transaction_date": when,
+				"delivery_date": when,
+				"set_warehouse": WH_MAIN,
+				"selling_price_list": SELLING,
+				# TVA as the form adds it: a document inserted from code does not fetch the template.
+				"taxes_and_charges": VAT_TEMPLATE,
+				"taxes": get_taxes_and_charges("Sales Taxes and Charges Template", VAT_TEMPLATE) if VAT_TEMPLATE else [],
+				"items": [
+					{"item_code": "DEMO-COL-ROUGE", "qty": qty_red, "price_list_rate": 45, "rate": 45, "warehouse": WH_MAIN, "delivery_date": when},
+					{"item_code": "DEMO-SPRAY-OR", "qty": qty_or, "price_list_rate": 120, "rate": 120, "warehouse": WH_MAIN, "delivery_date": when},
+				],
+			}
+		)
+	)
+	dn = make_delivery_note(so.name)
+	dn.set_posting_time = 1
+	dn.posting_date = when
+	return _submit(dn)
+
+
+unbilled = frappe.get_all(
+	"Delivery Note",
+	filters={"customer": weekly.name, "docstatus": 1, "is_return": 0, "per_billed": ["<", 100]},
+	pluck="name",
+)
+for days, qty_red, qty_or in [(-6, 12, 2), (-4, 6, 1), (-1, 10, 3)][len(unbilled) :]:
+	weekly_delivery(days, qty_red, qty_or)
+
+# Legal mentions of the printed invoice (morocco_localization): made-up identifiers, the TVA
+# accounts, a payment mode and the late-payment mention, so validating an invoice in a recording
+# does not end on « Mentions légales manquantes ».
+FAKE_IDS = {
+	COMPANY: {"registre_commerce": "12345", "identifiant_fiscal": "40000001", "taxe_professionnelle": "51000001", "ice": "001234567000089"},
+	customer.name: {"registre_commerce": "23456", "identifiant_fiscal": "40000002", "ice": "002345678000012"},
+	weekly.name: {"registre_commerce": "34567", "identifiant_fiscal": "40000003", "ice": "003456789000023"},
+}
+for doctype, name in (("Company", COMPANY), ("Customer", customer.name), ("Customer", weekly.name)):
+	values = {f: v for f, v in FAKE_IDS[name].items() if frappe.get_meta(doctype).has_field(f) and not frappe.db.get_value(doctype, name, f)}
+	if values:
+		frappe.db.set_value(doctype, name, values)
+
+if frappe.db.exists("DocType", "Morocco Localization Settings"):
+	ml = frappe.get_single("Morocco Localization Settings")
+	if not ml.get("comptes_tva"):
+		link = next(df.fieldname for df in frappe.get_meta(ml.meta.get_field("comptes_tva").options).fields if df.fieldtype == "Link")
+		accounts = frappe.get_all(
+			"Sales Taxes and Charges",
+			filters={"parenttype": "Sales Taxes and Charges Template", "parent": ["in", frappe.get_all("Sales Taxes and Charges Template", filters={"company": COMPANY}, pluck="name")]},
+			pluck="account_head",
+			distinct=True,
+		)
+		for account in accounts:
+			ml.append("comptes_tva", {link: account})
+	if not ml.get("mode_reglement_defaut"):
+		ml.mode_reglement_defaut = "Chèque ou virement à 30 jours"
+	if not ml.get("mentions_facture"):
+		ml.mentions_facture = (
+			"Tout retard de paiement entraîne des pénalités de retard au taux légal, conformément "
+			"à la loi 69-21."
+		)
+	ml.save(ignore_permissions=True)
+frappe.db.commit()
 
 # Credit limit relative to what the customer already owes or has on order (recordings add orders):
 # a normal order (about 2,000 MAD) passes, the big draft order (about 13,500 MAD) needs the Direction.

@@ -1,0 +1,61 @@
+slug: releve-compte
+number: "06b"
+group: ventes
+title: État du compte d’un client
+short: Relevé de compte
+summary: "Le relevé de compte montre au client ce qu’il doit : solde au début de la période, factures, avoirs et règlements, solde final et ancienneté de ce qui reste dû. Un PDF à envoyer, en deux clics depuis la fiche client."
+roles: [gestionnaire, direction, comptable]
+chart: |
+  flowchart TB
+    subgraph GES["Gestionnaire · Direction · Comptable"]
+      direction TB
+      G1["Fiche client :<br/>Relevé de compte"] --> G2["Choisir la période"]
+      G2 --> G3["PDF : solde d’ouverture,<br/>factures, avoirs, règlements,<br/>solde final, ancienneté"]
+      G3 --> G4(["Envoyé au client<br/>ou gardé pour la relance"])
+      G5["Rapport Recouvrement clients :<br/>tous les clients, mois par mois"]
+    end
+    style GES fill:#e0f0ec,stroke:#3f8f7e
+documents:
+  - name: Relevé de compte (PDF)
+    by: [gestionnaire, direction, comptable, proprietaire]
+    effect: "Rien n’est enregistré : le relevé lit les écritures du client à la date où il est fait."
+steps:
+  - id: "01"
+    role: gestionnaire
+    title: "Fiche client : Relevé de compte"
+    text: "Ouvrez la fiche du client, puis <strong>Relevé de compte</strong> en haut à droite."
+    do:
+      - open: {doctype: Customer, filters: {customer_name: "Pâtisserie Exemple Tétouan"}}
+      - wait: 1500
+  - id: "02"
+    role: gestionnaire
+    title: Choisir la période
+    text: "La société, puis la période : du 1er janvier à aujourd’hui par défaut. Pour un relevé mensuel, prenez le premier et le dernier jour du mois. <strong>Télécharger le PDF</strong>."
+    do:
+      - click: {text: "Relevé de compte"}
+      - wait: 1500
+  - id: "03"
+    role: gestionnaire
+    title: Le relevé
+    text: "Le PDF s’ouvre dans un nouvel onglet : solde au début de la période, chaque facture, avoir et règlement avec le solde après chacun, le total de la période, le solde à la fin et, dessous, l’ancienneté de ce qui reste dû (0 à 30 jours, 31 à 60…). Téléchargez-le ou imprimez-le depuis l’onglet."
+    do:
+      - click: {text: "Relevé de compte"}
+      - wait: 900
+      - popup_pdf: {text: "Télécharger le PDF", wait: 5000}
+  - id: "04"
+    role: gestionnaire
+    title: "Tous les clients : le recouvrement"
+    text: "Pour voir d’un coup ce que chaque client doit, mois par mois : le rapport <strong>Recouvrement clients</strong>."
+    do:
+      - report: {name: "Customer Collection By Month"}
+      - wait: 1500
+checks:
+  - when: "Un utilisateur sans accès au grand livre (Commercial, Magasinier)."
+    then: "Pas de bouton Relevé de compte : il le demande à la gestionnaire ou à la comptabilité."
+  - when: "Un accès au grand livre restreint (centre de coût, projet) qui cache des écritures du client."
+    then: "Refusé : le relevé serait incomplet."
+faq:
+  - q: La Direction et la gestionnaire voient-elles le grand livre ?
+    a: "Non. Elles obtiennent le relevé de leurs clients, sans ouvrir le grand livre lui-même (coûts, marges)."
+  - q: Un solde négatif ?
+    a: "Le client a payé plus que ses factures, ou un avoir dépasse ce qu’il devait : c’est un montant en sa faveur."
